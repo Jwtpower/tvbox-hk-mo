@@ -53,13 +53,16 @@ jobs:
         run: |
           python3 << 'PY'
           import pathlib, re
-          cfg_url = "https://tvbox-hkmo-live.jefferywutao.workers.dev/tvbox-config.json"
-          # NOTE (2026-12-03): was raw.githubusercontent.com - the app showed
-          # "源地址为空" on the user's phone in China because GitHub raw is
-          # blocked/slow there. The Cloudflare Worker serves the same config
-          # (its lives point at the Worker itself), and workers.dev is
-          # reachable from China. Keep GitHub raw as the repo's source of
-          # truth; the Worker is re-synced manually after playlist changes.
+          cfg_url = "https://cdn.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/tvbox-config.json"
+          # NOTE (2026-12-03): v1.0.12 baked raw.githubusercontent.com - the app
+          # showed "源地址为空" in China (GitHub raw blocked). v1.0.13 baked the
+          # Cloudflare Worker - the user's screenshot then showed DNS resolving
+          # but TCP connect to 162.125.2.5:443 timing out after 10000ms, i.e.
+          # workers.dev is blocked too. jsDelivr (cdn.jsdelivr.net) serves the
+          # same public repo files and is reachable/fast from China. Caveat:
+          # jsDelivr caches @main files, so playlist updates can lag a few
+          # hours behind the repo (purge: https://purge.jsdelivr.net/gh/
+          # Jwtpower/tvbox-hk-mo@main/<path>).
           p = pathlib.Path("app/src/main/res/values/strings.xml")
           t = p.read_text()
           t = t.replace('<string name="app_name">TVBox OS</string>', '<string name="app_name">HK-BOX</string>')
@@ -254,7 +257,7 @@ jobs:
             HK-BOX — 港澳台直播，开箱即用，无需登录、无需导入配置。
             手机 + 电视通用：同一安装包，手机可竖屏浏览、横屏观看，电视遥控器操作。
             arm64 适用大多数新手机/电视盒子；armv7 适用老手机/老盒子。
-            Built-in config: https://tvbox-hkmo-live.jefferywutao.workers.dev/tvbox-config.json (Cloudflare Worker; GitHub raw was unreachable from China)
+            Built-in config: https://cdn.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/tvbox-config.json (jsDelivr; GitHub raw and workers.dev are both unreachable from China)
             Channels: HK/MO (18 verified) + Taiwan TVBS-Asia (verified). 63 more Taiwan sources held in tw-unverified.m3u pending verification.
             Release build, fixed signing key — installs over previous HK-BOX releases (v1.0.9 and earlier were debug-signed and must be uninstalled once before this version).
           files: |
