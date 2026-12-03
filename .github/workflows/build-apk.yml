@@ -120,6 +120,7 @@ jobs:
       # and would collide at dex time if present together.
       - name: Build arm64 APK
         working-directory: TVBoxOS
+        timeout-minutes: 15
         run: |
           chmod +x gradlew
           curl -sL -o app/libs/crosswalk-23.53.589.4-64bit.aar "https://raw.githubusercontent.com/o0HalfLife0o/crosswalk/master/releases/crosswalk/android/stable/23.53.589.4/crosswalk-23.53.589.4-64bit.aar"
@@ -130,6 +131,7 @@ jobs:
 
       - name: Build armv7 APK
         working-directory: TVBoxOS
+        timeout-minutes: 15
         run: |
           curl -sL -o app/libs/crosswalk-23.53.589.4.aar "https://raw.githubusercontent.com/o0HalfLife0o/crosswalk/master/releases/crosswalk/android/stable/23.53.589.4/crosswalk-23.53.589.4.aar"
           ./gradlew :app:assembleArmeabiGenericNormalDebug --no-daemon --console=plain --stacktrace
