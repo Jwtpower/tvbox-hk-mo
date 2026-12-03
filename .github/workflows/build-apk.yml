@@ -76,6 +76,27 @@ jobs:
           p = pathlib.Path("gradle.properties")
           t = p.read_text()
           t = "\n".join(l for l in t.splitlines() if "aapt2FromMavenOverride" not in l) + "\n"
+          # kapt on JDK 17 needs these --add-opens (Kotlin 1.9 kapt does deep
+          # reflection into JDK internals; without them it dies with a bare
+          # InvocationTargetException). JDK 11 is NOT an option: the
+          # nextlib-media3ext dependency ships Java 17 class files (61.0).
+          add_opens = " ".join([
+              "--add-opens=java.base/java.util=ALL-UNNAMED",
+              "--add-opens=java.base/java.lang=ALL-UNNAMED",
+              "--add-opens=java.base/java.lang.invoke=ALL-UNNAMED",
+              "--add-opens=java.base/java.io=ALL-UNNAMED",
+              "--add-opens=java.base/java.net=ALL-UNNAMED",
+              "--add-opens=java.base/java.nio=ALL-UNNAMED",
+              "--add-opens=java.base/java.util.concurrent=ALL-UNNAMED",
+              "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED",
+              "--add-opens=java.base/sun.nio.cs=ALL-UNNAMED",
+              "--add-opens=java.base/sun.security.action=ALL-UNNAMED",
+              "--add-opens=java.base/sun.util.calendar=ALL-UNNAMED",
+              "--add-opens=java.security.jgss/sun.security.krb5=ALL-UNNAMED",
+          ])
+          t = re.sub(r"^org\.gradle\.jvmargs=.*$",
+                     f"org.gradle.jvmargs=-Xmx2048m {add_opens}",
+                     t, flags=re.M)
           p.write_text(t)
           print("patched OK")
           PY
@@ -88,15 +109,6 @@ jobs:
         run: |
           echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
           cat local.properties
-
-      # sdkmanager needs JDK 17+, but kapt (Kotlin annotation processing)
-      # fails on JDK 17 with a bare InvocationTargetException, so the Gradle
-      # build itself runs on JDK 11.
-      - name: Switch to JDK 11 for Gradle build
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '11'
 
       - name: Build APKs (arm64 + armv7)
         working-directory: TVBoxOS
