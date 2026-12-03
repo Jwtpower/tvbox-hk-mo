@@ -110,19 +110,32 @@ jobs:
           echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
           cat local.properties
 
-      - name: Build APKs (arm64 + armv7)
+      # Crosswalk (org.xwalk.core) is NOT in the repo and NOT on Maven Central:
+      # the author's local app/libs/ holds the AAR (gitignored *.aar) and the
+      # code (XWalkUtils, PlayFragment, ...) statically imports it, so a fresh
+      # clone fails with 104 "cannot find symbol" errors. Fetch the matching
+      # AAR from the o0HalfLife0o/crosswalk mirror into app/libs/ (picked up
+      # by `api fileTree(dir: "libs", include: ['*.jar', '*.aar'])`) — one ABI
+      # at a time, because both AARs contain the same org.xwalk.core classes
+      # and would collide at dex time if present together.
+      - name: Build arm64 APK
         working-directory: TVBoxOS
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleArm64GenericNormalDebug :app:assembleArmeabiGenericNormalDebug --no-daemon --console=plain --stacktrace
-          ls -lh app/build/outputs/apk/*/debug/
+          curl -sL -o app/libs/crosswalk-23.53.589.4-64bit.aar "https://raw.githubusercontent.com/o0HalfLife0o/crosswalk/master/releases/crosswalk/android/stable/23.53.589.4/crosswalk-23.53.589.4-64bit.aar"
+          ./gradlew :app:assembleArm64GenericNormalDebug --no-daemon --console=plain --stacktrace
+          cp app/build/outputs/apk/arm64GenericNormal/debug/*.apk HK-BOX-arm64.apk
+          rm app/libs/crosswalk-23.53.589.4-64bit.aar
+          ls -lh HK-BOX-arm64.apk
 
-      - name: Rename APKs
+      - name: Build armv7 APK
         working-directory: TVBoxOS
         run: |
-          cp app/build/outputs/apk/arm64GenericNormal/debug/*.apk HK-BOX-arm64.apk
+          curl -sL -o app/libs/crosswalk-23.53.589.4.aar "https://raw.githubusercontent.com/o0HalfLife0o/crosswalk/master/releases/crosswalk/android/stable/23.53.589.4/crosswalk-23.53.589.4.aar"
+          ./gradlew :app:assembleArmeabiGenericNormalDebug --no-daemon --console=plain --stacktrace
           cp app/build/outputs/apk/armeabiGenericNormal/debug/*.apk HK-BOX-armv7.apk
-          ls -lh HK-BOX-*.apk
+          rm app/libs/crosswalk-23.53.589.4.aar
+          ls -lh HK-BOX-armv7.apk
 
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
