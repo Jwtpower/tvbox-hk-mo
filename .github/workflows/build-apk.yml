@@ -69,6 +69,19 @@ jobs:
           t = t.replace('public static final String OWNER = "kkln77620";', 'public static final String OWNER = "Jwtpower";')
           t = t.replace('public static final String REPO = "TVBoxOS";', 'public static final String REPO = "tvbox-hk-mo";')
           p.write_text(t)
+          # Own package id + fixed release signing (app/build.gradle).
+          # Package: the stock TVBoxOS id collides with the original TVBox app
+          # on the same device (install conflict / would overwrite it).
+          # Signing: debug builds get a fresh throwaway debug key on every
+          # runner (v1.0.8 and v1.0.9 certs were proven different), so no
+          # release can ever install over another. The keystore is restored
+          # from the ANDROID_KEYSTORE_BASE64 secret (PKCS12, alias hkbox).
+          p = pathlib.Path("app/build.gradle")
+          t = p.read_text()
+          t = t.replace("applicationId 'com.github.tvbox.osc.tk'", "applicationId 'com.jwtpower.hkbox'")
+          t = t.replace('    buildTypes {\n        release {\n            minifyEnabled true\n',
+              '    signingConfigs {\n        release {\n            storeFile file("keystore.jks")\n            storeType "PKCS12"\n            storePassword System.getenv("KEYSTORE_PASSWORD")\n            keyAlias System.getenv("KEY_ALIAS")\n            keyPassword System.getenv("KEY_PASSWORD")\n        }\n    }\n\n    buildTypes {\n        release {\n            minifyEnabled true\n            signingConfig signingConfigs.release\n')
+          p.write_text(t)
           # Phone + TV: manifest already declares touchscreen/leanback not required
           # and HomeActivity has both LAUNCHER and LEANBACK_LAUNCHER.
           # sensorLandscape locks phones to landscape; sensor follows rotation on
@@ -109,6 +122,7 @@ jobs:
           PY
           grep -n "app_name\|app_source" app/src/main/res/values/strings.xml | head -3
           grep -n "app_name" app/src/main/res/values-zh/strings.xml
+          grep -n "com.jwtpower.hkbox\|signingConfig signingConfigs.release" app/build.gradle
           grep -n "OWNER\|REPO" app/src/main/java/com/github/tvbox/osc/util/Github.java
           grep -c 'screenOrientation="sensor"' app/src/main/AndroidManifest.xml
 
@@ -117,6 +131,14 @@ jobs:
         run: |
           echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
           cat local.properties
+
+      # Fixed release signing key, kept out of the repo: base64 PKCS12 in the
+      # ANDROID_KEYSTORE_BASE64 secret, decoded into the module dir.
+      - name: Restore signing keystore
+        working-directory: TVBoxOS
+        run: echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > app/keystore.jks
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
 
       # Crosswalk (org.xwalk.core) is NOT in the repo and NOT on Maven Central:
       # the author's local app/libs/ holds the AAR (gitignored *.aar) and the
@@ -129,21 +151,29 @@ jobs:
       - name: Build arm64 APK
         working-directory: TVBoxOS
         timeout-minutes: 15
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           chmod +x gradlew
           curl -sL -o app/libs/crosswalk-23.53.589.4-64bit.aar "https://raw.githubusercontent.com/o0HalfLife0o/crosswalk/master/releases/crosswalk/android/stable/23.53.589.4/crosswalk-23.53.589.4-64bit.aar"
-          ./gradlew :app:assembleArm64GenericNormalDebug --no-daemon --console=plain --stacktrace
-          cp app/build/outputs/apk/arm64GenericNormal/debug/*.apk HK-BOX-arm64.apk
+          ./gradlew :app:assembleArm64GenericNormalRelease --no-daemon --console=plain --stacktrace
+          cp app/build/outputs/apk/arm64GenericNormal/release/*.apk HK-BOX-arm64.apk
           rm app/libs/crosswalk-23.53.589.4-64bit.aar
           ls -lh HK-BOX-arm64.apk
 
       - name: Build armv7 APK
         working-directory: TVBoxOS
         timeout-minutes: 15
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           curl -sL -o app/libs/crosswalk-23.53.589.4.aar "https://raw.githubusercontent.com/o0HalfLife0o/crosswalk/master/releases/crosswalk/android/stable/23.53.589.4/crosswalk-23.53.589.4.aar"
-          ./gradlew :app:assembleArmeabiGenericNormalDebug --no-daemon --console=plain --stacktrace
-          cp app/build/outputs/apk/armeabiGenericNormal/debug/*.apk HK-BOX-armv7.apk
+          ./gradlew :app:assembleArmeabiGenericNormalRelease --no-daemon --console=plain --stacktrace
+          cp app/build/outputs/apk/armeabiGenericNormal/release/*.apk HK-BOX-armv7.apk
           rm app/libs/crosswalk-23.53.589.4.aar
           ls -lh HK-BOX-armv7.apk
 
@@ -163,7 +193,8 @@ jobs:
             手机 + 电视通用：同一安装包，手机可竖屏浏览、横屏观看，电视遥控器操作。
             arm64 适用大多数新手机/电视盒子；armv7 适用老手机/老盒子。
             Built-in config: https://raw.githubusercontent.com/Jwtpower/tvbox-hk-mo/main/tvbox-config.json
-            Channels: HK/MO (18 verified) + Taiwan direct + YouTube bridge (placeholder until livetv host is set).
+            Channels: HK/MO (18 verified) + Taiwan TVBS-Asia (verified). 63 more Taiwan sources held in tw-unverified.m3u pending verification.
+            Release build, fixed signing key — installs over previous HK-BOX releases (v1.0.9 and earlier were debug-signed and must be uninstalled once before this version).
           files: |
             TVBoxOS/HK-BOX-arm64.apk
             TVBoxOS/HK-BOX-armv7.apk

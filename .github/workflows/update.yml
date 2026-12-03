@@ -16,6 +16,12 @@ jobs:
           python-version: "3.12"
       - name: Rebuild HK/MO playlist (HD+ only, dead dropped)
         run: python3 scripts/build_hkmo.py
+      - name: Quality gate (never auto-commit an empty/broken list)
+        run: |
+          hk=$(grep -c "^#EXTINF" output/hk-mo.m3u || true)
+          echo "hk-mo channels: $hk"
+          head -1 output/hk-mo.m3u | grep -q "^#EXTM3U" || { echo "hk-mo.m3u missing #EXTM3U header"; exit 1; }
+          if [ "$hk" -lt 10 ]; then echo "too few HK/MO channels ($hk < 10), aborting - keeping last good list"; exit 1; fi
       - name: Commit if changed
         run: |
           git config user.name "hkmo-bot"
