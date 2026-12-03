@@ -22,11 +22,11 @@ jobs:
           ref: 4d41b0349da6e017a89f1caa95ae27be95707711
           path: TVBoxOS
 
-      - name: Set up JDK 17
+      - name: Set up JDK 11
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '11'
 
       - name: Install SDK packages (use the runner's preinstalled SDK)
         run: |
@@ -93,7 +93,7 @@ jobs:
         working-directory: TVBoxOS
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleArm64GenericNormalDebug :app:assembleArmeabiGenericNormalDebug --no-daemon --console=plain
+          ./gradlew :app:assembleArm64GenericNormalDebug :app:assembleArmeabiGenericNormalDebug --no-daemon --console=plain --stacktrace
           ls -lh app/build/outputs/apk/*/debug/
 
       - name: Rename APKs
