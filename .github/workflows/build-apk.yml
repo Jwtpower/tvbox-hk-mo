@@ -15,6 +15,14 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      # Our own repo holds the encrypted signing key (keystore/*.enc) - the
+      # upstream checkout below lands in TVBoxOS/ only, so without this the
+      # keystore file is not in the workspace at all (run #11 failed here).
+      - name: Checkout HK-BOX repo (encrypted signing key)
+        uses: actions/checkout@v4
+        with:
+          path: hkbox
+
       - name: Checkout TVBoxOS source
         uses: actions/checkout@v4
         with:
@@ -182,7 +190,8 @@ jobs:
       - name: Restore signing keystore
         working-directory: TVBoxOS
         run: |
-          openssl enc -d -aes-256-cbc -pbkdf2 -in ../keystore/hkbox-release.p12.enc -out app/keystore.jks -pass pass:"$KEYSTORE_PASSWORD"
+          ls -l ../hkbox/keystore/hkbox-release.p12.enc
+          openssl enc -d -aes-256-cbc -pbkdf2 -in ../hkbox/keystore/hkbox-release.p12.enc -out app/keystore.jks -pass pass:"$KEYSTORE_PASSWORD" || { echo "DECRYPT FAILED - KEYSTORE_PASSWORD secret is wrong"; exit 1; }
           ls -l app/keystore.jks
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
