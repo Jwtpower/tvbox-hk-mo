@@ -28,13 +28,17 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install SDK packages
+      - name: Install SDK packages (use the runner's preinstalled SDK)
         run: |
-          yes | sdkmanager --licenses || true
-          sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          ls "$ANDROID_SDK_ROOT/cmdline-tools/"
+          MGR=""
+          for d in "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "$ANDROID_SDK_ROOT/cmdline-tools/16.0/bin/sdkmanager"; do
+            if [ -x "$d" ]; then MGR="$d"; break; fi
+          done
+          echo "sdkmanager: $MGR"
+          yes | "$MGR" --licenses || true
+          "$MGR" "platforms;android-34" "build-tools;34.0.0" "platform-tools"
 
       - name: Patch HK-BOX (name, baked-in config, self-update repo, phone+TV)
         working-directory: TVBoxOS
