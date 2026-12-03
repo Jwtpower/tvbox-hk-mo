@@ -36,11 +36,11 @@ jobs:
           yes | sdkmanager --licenses || true
           sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools"
 
-      - name: Patch HK-BOX (name, baked-in config, self-update repo)
+      - name: Patch HK-BOX (name, baked-in config, self-update repo, phone+TV)
         working-directory: TVBoxOS
         run: |
           python3 << 'PY'
-          import pathlib
+          import pathlib, re
           cfg_url = "https://raw.githubusercontent.com/Jwtpower/tvbox-hk-mo/main/tvbox-config.json"
           p = pathlib.Path("app/src/main/res/values/strings.xml")
           t = p.read_text()
@@ -49,8 +49,6 @@ jobs:
           p.write_text(t)
           p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/ConfigManageActivity.java")
           t = p.read_text()
-          # upstream has three builtin entries; replace the whole block with one
-          import re
           t = re.sub(r'private static final String\[\]\[\] BUILTIN_CONFIGS = \{.*?\};',
                      'private static final String[][] BUILTIN_CONFIGS = {\n            {"\u6e2f\u6fb3\u53f0\u76f4\u64ad", "' + cfg_url + '"}\n    };',
                      t, flags=re.S)
@@ -60,29 +58,40 @@ jobs:
           t = t.replace('public static final String OWNER = "kkln77620";', 'public static final String OWNER = "Jwtpower";')
           t = t.replace('public static final String REPO = "TVBoxOS";', 'public static final String REPO = "tvbox-hk-mo";')
           p.write_text(t)
+          # Phone + TV: manifest already declares touchscreen/leanback not required
+          # and HomeActivity has both LAUNCHER and LEANBACK_LAUNCHER.
+          # sensorLandscape locks phones to landscape; sensor follows rotation on
+          # phones (portrait browsing, landscape viewing) and stays landscape on
+          # TVs, which never rotate.
+          p = pathlib.Path("app/src/main/AndroidManifest.xml")
+          t = p.read_text()
+          t = t.replace('android:screenOrientation="sensorLandscape"', 'android:screenOrientation="sensor"')
+          p.write_text(t)
           print("patched OK")
           PY
           grep -n "app_name\|app_source" app/src/main/res/values/strings.xml | head -3
           grep -n "OWNER\|REPO" app/src/main/java/com/github/tvbox/osc/util/Github.java
+          grep -c 'screenOrientation="sensor"' app/src/main/AndroidManifest.xml
 
-      - name: Build arm64 APK
+      - name: Build APKs (arm64 + armv7)
         working-directory: TVBoxOS
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleArm64GenericNormalDebug --no-daemon --console=plain
-          ls -lh app/build/outputs/apk/arm64GenericNormal/debug/
+          ./gradlew :app:assembleArm64GenericNormalDebug :app:assembleArmeabiGenericNormalDebug --no-daemon --console=plain
+          ls -lh app/build/outputs/apk/*/debug/
 
-      - name: Rename APK
+      - name: Rename APKs
         working-directory: TVBoxOS
         run: |
-          cp app/build/outputs/apk/arm64GenericNormal/debug/*.apk HK-BOX.apk
-          ls -lh HK-BOX.apk
+          cp app/build/outputs/apk/arm64GenericNormal/debug/*.apk HK-BOX-arm64.apk
+          cp app/build/outputs/apk/armeabiGenericNormal/debug/*.apk HK-BOX-armv7.apk
+          ls -lh HK-BOX-*.apk
 
-      - name: Upload APK artifact
+      - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
           name: HK-BOX-apk
-          path: TVBoxOS/HK-BOX.apk
+          path: TVBoxOS/HK-BOX-*.apk
 
       - name: Publish Release
         uses: softprops/action-gh-release@v2
@@ -91,8 +100,12 @@ jobs:
           name: HK-BOX v1.0.${{ github.run_number }}
           body: |
             HK-BOX — 港澳台直播，开箱即用，无需登录、无需导入配置。
+            手机 + 电视通用：同一安装包，手机可竖屏浏览、横屏观看，电视遥控器操作。
+            arm64 适用大多数新手机/电视盒子；armv7 适用老手机/老盒子。
             Built-in config: https://raw.githubusercontent.com/Jwtpower/tvbox-hk-mo/main/tvbox-config.json
             Channels: HK/MO (18 verified) + Taiwan direct + YouTube bridge (placeholder until livetv host is set).
-          files: TVBoxOS/HK-BOX.apk
+          files: |
+            TVBoxOS/HK-BOX-arm64.apk
+            TVBoxOS/HK-BOX-armv7.apk
           draft: false
           prerelease: false
