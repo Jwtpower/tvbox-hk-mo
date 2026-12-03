@@ -1,0 +1,25 @@
+{
+  "sites": [],
+  "parses": [],
+  "rules": [],
+  "lives": [
+    {
+      "name": "港澳直播",
+      "type": 0,
+      "url": "https://raw.githubusercontent.com/Jwtpower/tvbox-hk-mo/main/output/hk-mo.m3u",
+      "epg": "https://epg.112114.xyz/pp.xml"
+    },
+    {
+      "name": "台湾直播",
+      "type": 0,
+      "url": "https://raw.githubusercontent.com/Jwtpower/tvbox-hk-mo/main/output/tw.m3u",
+      "epg": "https://epg.112114.xyz/pp.xml"
+    },
+    {
+      "name": "台湾新闻-YouTube桥",
+      "type": 0,
+      "url": "http://<你的livetv服务器IP>:9000/lives.m3u",
+      "epg": "https://epg.112114.xyz/pp.xml"
+    }
+  ]
+}
