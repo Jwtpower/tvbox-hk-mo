@@ -1,0 +1,98 @@
+# Build HK-BOX APK in GitHub Actions (cloud) — no local Gradle needed.
+# Clones kkln77620/TVBoxOS @ 4d41b03, bakes in the HK/MO/TW config and the
+# HK-BOX name, builds the arm64 APK, and publishes it as a GitHub Release
+# so the app's built-in updater (Github.java -> Jwtpower/tvbox-hk-mo)
+# and users can download it directly.
+name: Build HK-BOX APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout TVBoxOS source
+        uses: actions/checkout@v4
+        with:
+          repository: kkln77620/TVBoxOS
+          ref: 4d41b0349da6e017a89f1caa95ae27be95707711
+          path: TVBoxOS
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK packages
+        run: |
+          yes | sdkmanager --licenses || true
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+
+      - name: Patch HK-BOX (name, baked-in config, self-update repo)
+        working-directory: TVBoxOS
+        run: |
+          python3 << 'PY'
+          import pathlib
+          cfg_url = "https://raw.githubusercontent.com/Jwtpower/tvbox-hk-mo/main/tvbox-config.json"
+          p = pathlib.Path("app/src/main/res/values/strings.xml")
+          t = p.read_text()
+          t = t.replace('<string name="app_name">TVBox OS</string>', '<string name="app_name">HK-BOX</string>')
+          t = t.replace('<string name="app_source"></string>', f'<string name="app_source">{cfg_url}</string>')
+          p.write_text(t)
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/ConfigManageActivity.java")
+          t = p.read_text()
+          # upstream has three builtin entries; replace the whole block with one
+          import re
+          t = re.sub(r'private static final String\[\]\[\] BUILTIN_CONFIGS = \{.*?\};',
+                     'private static final String[][] BUILTIN_CONFIGS = {\n            {"\u6e2f\u6fb3\u53f0\u76f4\u64ad", "' + cfg_url + '"}\n    };',
+                     t, flags=re.S)
+          p.write_text(t)
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/util/Github.java")
+          t = p.read_text()
+          t = t.replace('public static final String OWNER = "kkln77620";', 'public static final String OWNER = "Jwtpower";')
+          t = t.replace('public static final String REPO = "TVBoxOS";', 'public static final String REPO = "tvbox-hk-mo";')
+          p.write_text(t)
+          print("patched OK")
+          PY
+          grep -n "app_name\|app_source" app/src/main/res/values/strings.xml | head -3
+          grep -n "OWNER\|REPO" app/src/main/java/com/github/tvbox/osc/util/Github.java
+
+      - name: Build arm64 APK
+        working-directory: TVBoxOS
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleArm64GenericNormalDebug --no-daemon --console=plain
+          ls -lh app/build/outputs/apk/arm64GenericNormal/debug/
+
+      - name: Rename APK
+        working-directory: TVBoxOS
+        run: |
+          cp app/build/outputs/apk/arm64GenericNormal/debug/*.apk HK-BOX.apk
+          ls -lh HK-BOX.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HK-BOX-apk
+          path: TVBoxOS/HK-BOX.apk
+
+      - name: Publish Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: HK-BOX v1.0.${{ github.run_number }}
+          body: |
+            HK-BOX — 港澳台直播，开箱即用，无需登录、无需导入配置。
+            Built-in config: https://raw.githubusercontent.com/Jwtpower/tvbox-hk-mo/main/tvbox-config.json
+            Channels: HK/MO (18 verified) + Taiwan direct + YouTube bridge (placeholder until livetv host is set).
+          files: TVBoxOS/HK-BOX.apk
+          draft: false
+          prerelease: false
