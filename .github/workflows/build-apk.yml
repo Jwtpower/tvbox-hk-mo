@@ -175,6 +175,193 @@ jobs:
                      f"org.gradle.jvmargs=-Xmx2048m {add_opens}",
                      t, flags=re.M)
           p.write_text(t)
+          # ---- v1.0.15: stored-config migration + mirror fallback + 30s timeout ----
+
+          # ---------- 1. ConfigManager: auto-update seeded entry on upgrade ----------
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/util/ConfigManager.java")
+          t = p.read_text()
+          old = """    public static void migrateFromLegacy() {
+                  List<ConfigBean> list = getConfigs();
+                  if (!list.isEmpty()) return;"""
+          new = """    public static void migrateFromLegacy() {
+                  List<ConfigBean> list = getConfigs();
+                  if (!list.isEmpty()) {
+                      // The baked-in config URL changed across versions (raw -> Worker ->
+                      // jsDelivr). The stored list is never refreshed, so the app keeps
+                      // using the old, unreachable URL forever. Only update the auto-seeded
+                      // entry; configs the user added themselves are untouched.
+                      String baked = App.getInstance().getString(R.string.app_source);
+                      boolean changed = false;
+                      for (ConfigBean cb : list) {
+                          if ("\\u9ed8\\u8ba4\\u914d\\u7f6e".equals(cb.name) && cb.apiUrl != null && !cb.apiUrl.trim().isEmpty() && !cb.apiUrl.trim().equals(baked)) {
+                              cb.apiUrl = baked;
+                              changed = true;
+                          }
+                      }
+                      if (changed) saveConfigs(list);
+                      return;
+                  }"""
+          assert old in t, "ConfigManager migrate anchor not found"
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ConfigManager patched")
+
+          # ---------- 2. OkGoHelper: 10s -> 30s timeout ----------
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/util/OkGoHelper.java")
+          t = p.read_text()
+          assert t.count("DEFAULT_MILLISECONDS = 10000;") == 1, "OkGoHelper timeout anchor count != 1"
+          t = t.replace("DEFAULT_MILLISECONDS = 10000;", "DEFAULT_MILLISECONDS = 30000;", 1)
+          p.write_text(t)
+          print("OkGoHelper patched")
+
+          # ---------- 3. ApiConfig: config-mirror fallback ----------
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+
+          # 3a. Mirror table + helpers, inserted before loadConfig
+          anchor = "    public void loadConfig(boolean useCache, LoadConfigCallback callback, Activity activity) {"
+          assert anchor in t, "ApiConfig loadConfig anchor not found"
+          mirrors = '''    // Config mirrors: the same tvbox-config.json on several hosts, tried in order.
+              // If one host is unreachable from China, the next one is tried automatically,
+              // so a host change no longer needs a new release.
+              // Each entry: {config URL, prefix for the playlist URLs served from that host}
+              private static final String[][] CONFIG_MIRRORS = {
+                      {"https://cdn.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/tvbox-config.json", "https://cdn.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/"},
+                      {"https://fastly.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/tvbox-config.json", "https://fastly.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/"},
+                      {"https://gcore.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/tvbox-config.json", "https://gcore.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/"},
+                      {"https://tvbox-hkmo-live.jefferywutao.workers.dev/tvbox-config.json", "https://tvbox-hkmo-live.jefferywutao.workers.dev/"},
+                      {"https://raw.githubusercontent.com/Jwtpower/tvbox-hk-mo/main/tvbox-config.json", "https://raw.githubusercontent.com/Jwtpower/tvbox-hk-mo/main/"}
+              };
+              // Prefix the playlist URLs in the config file currently use (matches the
+              // jsDelivr primary address).
+              private static final String LIVES_PREFIX = "https://cdn.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/";
+              // Which mirror is being tried (reset on every loadConfig call).
+              private int configMirrorIndex = 0;
+
+              private boolean isOurConfigUrl(String url) {
+                  if (url == null) return false;
+                  for (String[] m : CONFIG_MIRRORS) {
+                      if (url.trim().equals(m[0])) return true;
+                  }
+                  return false;
+              }
+
+              private String resolveMirrorUrl(String apiUrl) {
+                  if (isOurConfigUrl(apiUrl) && configMirrorIndex < CONFIG_MIRRORS.length) {
+                      return CONFIG_MIRRORS[configMirrorIndex][0];
+                  }
+                  return apiUrl;
+              }
+
+              private String resolveMirrorLivesPrefix() {
+                  if (configMirrorIndex < CONFIG_MIRRORS.length) {
+                      return CONFIG_MIRRORS[configMirrorIndex][1];
+                  }
+                  return LIVES_PREFIX;
+              }
+
+          '''
+          t = t.replace(anchor, mirrors + anchor, 1)
+
+          # 3b. Replace the single-config branch with delegation + fetchConfig method.
+          start = t.find("        // Embedded Source : Update in Strings.xml if required")
+          end_marker = "    /**\n     * 多配置模式"
+          end = t.find(end_marker)
+          assert start != -1 and end != -1 and end > start, "ApiConfig span anchors not found"
+          span = t[start:end]
+          # head = resolve + empty check; fetch_body = cache check .. OkGo close "});"
+          cache_anchor = "        File cache = new File("
+          ci = span.find(cache_anchor)
+          assert ci != -1, "fetch body anchor not found"
+          head = span[:ci]
+          fetch_body = span[ci:]
+          assert fetch_body.rstrip().endswith("});\n    }"), "span tail unexpected: %r" % fetch_body[-60:]
+          fetch_body = fetch_body.rstrip()
+          assert fetch_body.endswith("});\n    }")
+          fetch_body = fetch_body[: -len("\n    }")]  # drop loadConfig's closing brace; fetchConfig adds its own
+          # --- transform fetch_body ---
+          # (i) cache read only on the first mirror attempt
+          old_cache = "if (useCache && cache.exists()) {"
+          assert fetch_body.count(old_cache) == 1
+          fetch_body = fetch_body.replace(old_cache, "if (useCache && configMirrorIndex == 0 && cache.exists()) {", 1)
+          # (ii) fetch from the current mirror URL, not the resolved URL directly
+          norm_old = """        String TempKey = null, configUrl = "", pk = ";pk;";
+                  if (apiUrl.contains(pk)) {
+                      String[] a = apiUrl.split(pk);
+                      TempKey = a[1];
+                      if (apiUrl.startsWith("clan")) {
+                          configUrl = clanToAddress(a[0]);
+                      } else if (apiUrl.startsWith("http")) {
+                          configUrl = a[0];
+                      } else {
+                          configUrl = "http://" + a[0];
+                      }
+                  } else if (apiUrl.startsWith("clan")) {
+                      configUrl = clanToAddress(apiUrl);
+                  } else if (!apiUrl.startsWith("http")) {
+                      configUrl = "http://" + configUrl;
+                  } else {
+                      configUrl = apiUrl;
+                  }"""
+          norm_new = """        final String fetchUrl = resolveMirrorUrl(apiUrl);
+                  String TempKey = null, configUrl = "", pk = ";pk;";
+                  if (fetchUrl.contains(pk)) {
+                      String[] a = fetchUrl.split(pk);
+                      TempKey = a[1];
+                      if (fetchUrl.startsWith("clan")) {
+                          configUrl = clanToAddress(a[0]);
+                      } else if (fetchUrl.startsWith("http")) {
+                          configUrl = a[0];
+                      } else {
+                          configUrl = "http://" + a[0];
+                      }
+                  } else if (fetchUrl.startsWith("clan")) {
+                      configUrl = clanToAddress(fetchUrl);
+                  } else if (!fetchUrl.startsWith("http")) {
+                      configUrl = "http://" + configUrl;
+                  } else {
+                      configUrl = fetchUrl;
+                  }"""
+          assert norm_old in fetch_body, "normalization block not found"
+          fetch_body = fetch_body.replace(norm_old, norm_new, 1)
+          # (iii) on error: try the next mirror before falling back to cache / error
+          err_old = """                    public void onError(Response<String> response) {
+                                  super.onError(response);
+                                  if (cache.exists()) {"""
+          err_new = """                    public void onError(Response<String> response) {
+                                  super.onError(response);
+                                  if (isOurConfigUrl(apiUrl) && configMirrorIndex + 1 < CONFIG_MIRRORS.length) {
+                                      configMirrorIndex++;
+                                      fetchConfig(apiUrl, useCache, callback);
+                                      return;
+                                  }
+                                  if (cache.exists()) {"""
+          assert fetch_body.count(err_old) == 1, "onError anchor count != 1"
+          fetch_body = fetch_body.replace(err_old, err_new, 1)
+          # (iv) rewrite playlist-host prefix to the mirror that actually served the config
+          fix_old = "                        result = fixContentPath(apiUrl, result);"
+          assert fetch_body.count(fix_old) == 1, "fixContentPath anchor count != 1"
+          fix_new = fix_old + """
+                                  if (isOurConfigUrl(apiUrl)) {
+                                      result = result.replace(LIVES_PREFIX, resolveMirrorLivesPrefix());
+                                  }"""
+          fetch_body = fetch_body.replace(fix_old, fix_new, 1)
+
+          delegation = """        configMirrorIndex = 0;
+                  if (isOurConfigUrl(apiUrl)) {
+                      for (int i = 0; i < CONFIG_MIRRORS.length; i++) {
+                          if (apiUrl.trim().equals(CONFIG_MIRRORS[i][0])) { configMirrorIndex = i; break; }
+                      }
+                  }
+                  fetchConfig(apiUrl, useCache, callback);
+              }
+
+              private void fetchConfig(final String apiUrl, final boolean useCache, final LoadConfigCallback callback) {
+          """
+          new_span = head + delegation + fetch_body + "\n    }\n\n"
+          t = t[:start] + new_span + t[end:]
+          p.write_text(t)
+          print("ApiConfig patched")
           print("patched OK")
           PY
           grep -n "app_name\|app_source" app/src/main/res/values/strings.xml | head -3
