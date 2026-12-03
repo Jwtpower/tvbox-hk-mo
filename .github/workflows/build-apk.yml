@@ -71,11 +71,23 @@ jobs:
           t = p.read_text()
           t = t.replace('android:screenOrientation="sensorLandscape"', 'android:screenOrientation="sensor"')
           p.write_text(t)
+          # Drop the author's machine-local aapt2 path (upstream gradle.properties
+          # line 21: /root/Android/build-tools/35.0.0/aapt2, does not exist here)
+          p = pathlib.Path("gradle.properties")
+          t = p.read_text()
+          t = "\n".join(l for l in t.splitlines() if "aapt2FromMavenOverride" not in l) + "\n"
+          p.write_text(t)
           print("patched OK")
           PY
           grep -n "app_name\|app_source" app/src/main/res/values/strings.xml | head -3
           grep -n "OWNER\|REPO" app/src/main/java/com/github/tvbox/osc/util/Github.java
           grep -c 'screenOrientation="sensor"' app/src/main/AndroidManifest.xml
+
+      - name: Create local.properties
+        working-directory: TVBoxOS
+        run: |
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
+          cat local.properties
 
       - name: Build APKs (arm64 + armv7)
         working-directory: TVBoxOS
