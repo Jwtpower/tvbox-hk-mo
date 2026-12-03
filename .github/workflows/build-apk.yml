@@ -51,6 +51,13 @@ jobs:
           t = t.replace('<string name="app_name">TVBox OS</string>', '<string name="app_name">HK-BOX</string>')
           t = t.replace('<string name="app_source"></string>', f'<string name="app_source">{cfg_url}</string>')
           p.write_text(t)
+          # values-zh/strings.xml overrides app_name for Chinese locales (zh,
+          # zh-CN) — without this the launcher shows "TVBox OS" on a Chinese
+          # phone/box even though the default locale says HK-BOX.
+          p = pathlib.Path("app/src/main/res/values-zh/strings.xml")
+          t = p.read_text()
+          t = t.replace('<string name="app_name">TVBox OS</string>', '<string name="app_name">HK-BOX</string>')
+          p.write_text(t)
           p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/ConfigManageActivity.java")
           t = p.read_text()
           t = re.sub(r'private static final String\[\]\[\] BUILTIN_CONFIGS = \{.*?\};',
@@ -101,6 +108,7 @@ jobs:
           print("patched OK")
           PY
           grep -n "app_name\|app_source" app/src/main/res/values/strings.xml | head -3
+          grep -n "app_name" app/src/main/res/values-zh/strings.xml
           grep -n "OWNER\|REPO" app/src/main/java/com/github/tvbox/osc/util/Github.java
           grep -c 'screenOrientation="sensor"' app/src/main/AndroidManifest.xml
 
