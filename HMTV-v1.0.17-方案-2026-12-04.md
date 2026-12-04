@@ -259,3 +259,28 @@
 - 首页顶部出现“手动刷新源”按钮；点它能重新拉配置（改台单后能看到新台）。
 - 首页不再有豆瓣海报；首页快捷入口只剩直播、设置；左侧栏只剩主页、设置。
 - 直播本身不受影响（频道分组 香港/澳门/台湾/中国 还在，进直播正常）。
+
+## v1.0.22 直播收藏 + 竖屏自适应（2026-12-04 16:32，用户确认首页样稿后定）
+
+### 用户定
+- 主界面样稿确认（左侧 直播/收藏/设置、顶部“手动刷新源”、无豆瓣海报、港澳台+中国分组）。
+- 侧栏在直播和设置之间加一个收藏栏，收藏的电视台都在这一栏出现；原来没有直播收藏功能（收藏是点播电影用的），没有就完善。
+- 播放时选台还是原来左侧隐藏滑动的方式，不动。
+- 打开横屏，但手机竖屏时能自适应换成竖屏居中。
+
+### 改动（build #22，本地已验补丁在全新上游克隆上一次通过）
+1. **直播收藏（新功能）**：LivePlayActivity 里长按频道列表里的台名收藏/取消收藏（Hawk 键 `live_fav_channels`，按台名存，Toast 提示“已收藏/已取消收藏”）。收藏的台单独成一个“收藏”分组，排在分组列表最前面（进直播时重建，所以每次进直播都是最新的）。实现要点：收藏分组里的台是克隆的 LiveChannelItem（channelIndex 改成它在收藏分组里的位置），随后全部分组 reindex（groupIndex = 列表位置），这样上次播放的恢复（JavaUtil.findLiveLastChannel 按 groupIndex/channelIndex 字段找）才不会错位。
+2. **侧栏收藏恢复**：activity_home.xml 里 navCollect 的 gone 去掉（v1.0.17 藏的），侧栏变回 直播/收藏/设置；HomeActivity switchNav(3) 改成打开 LivePlayActivity（不再打开点播的 CollectActivity）。点侧栏收藏进直播，频道列表里最前面就是收藏分组。
+3. **竖屏自适应**：AndroidManifest 里 HomeActivity / LivePlayActivity / PlayActivity 由 sensorLandscape 改回 sensor，跟随手机方向；横屏打开，竖屏时自动切竖屏、画面居中。播放选台仍是原来左侧滑出的频道列表，不动。
+4. 首页快捷入口仍只留直播 + 设置（tvFavorite 保持 gone）；navCategory 保持 gone。
+
+### 本地检测（2026-12-04 16:44，patchtest22 全新上游克隆 4d41b03）
+- 补丁从头到尾一次通过，打印到 `v1.0.22 patch OK`；navCollect 已显示、switchNav(3) → LivePlayActivity、收藏 helper + injectFavGroup（两处 addAll 后）+ 长按监听均已接线、三个 Activity 已是 sensor、navCategory 与 tvFavorite 仍隐藏。
+- 括号平衡：LivePlayActivity 389/388，差 1 是上游原有（`"{name}"`/`"{date}"` 字符串里的花括号，naive 计数误报）；本次新增代码自查平衡（helpers 13/13、longclick 2/2）。HomeActivity 185/185 平衡。真正检验是 CI 编译。
+- 注意：收藏分组只在进直播（initLiveChannelList）时重建；长按收藏后当时不立即重建分组（避免正在播的台索引错位），回首页再点侧栏收藏进直播即是最新。
+
+### 待用户验收（build #22 发出后）
+- 长按一个台能收藏，Toast 提示；再进直播，频道分组最前面出现“收藏”，里面是收藏的台，点台能播；再长按能取消收藏。
+- 侧栏有收藏，点它进直播。
+- 手机竖起来时画面切到竖屏居中；横屏时仍是横屏；播放时左侧滑出选台不变。
+- 其余 v1.0.21 的验收项不变（手动刷新源、无豆瓣、只留直播+设置入口）。
