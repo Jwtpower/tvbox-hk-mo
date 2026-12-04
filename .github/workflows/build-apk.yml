@@ -713,117 +713,62 @@ jobs:
           write(p, t)
           print("activity_home nav hidden (search/collect/history/cache)")
 
-          # ---------- 7. fragment_home.xml: add "current line" row ----------
-          p = pathlib.Path("app/src/main/res/layout/fragment_home.xml")
-          t = read(p)
-          # anchor: end of the llHomeApi block (the ">" TextView) + row close; insert a new row after it
-          anchor = '''                                <TextView
-                                              android:layout_width="wrap_content"
-                                              android:layout_height="wrap_content"
-                                              android:text=">"
-                                              android:textColor="@android:color/white"
-                                              android:textSize="@dimen/ts_24" />
-                                      </LinearLayout>
-          </LinearLayout>'''
-          assert t.count(anchor) == 1, "fragment_home llHomeApi end anchor count != 1"
-          new_row = anchor + '''
+          # ---------- 7. fragment_home.xml: NO new row (see note) ----------
+          # 2026-12-04 15:2x: build #17/#18 failed deterministically -- R.id.tvSyncLine
+          # not generated even though this patch added the ID and resource processing
+          # succeeded. Root cause not reproducible locally (patch verified correct on
+          # the exact upstream commit). Decision: do NOT add a new layout row/ID.
+          # The sync status is shown in the existing tvApi TextView instead (section 8).
+          # Same user-visible effect (source + time in Settings), no new R.id dependency.
 
-
-          <LinearLayout
-                  android:layout_width="match_parent"
-                  android:layout_height="@dimen/vs_50"
-                  android:layout_marginBottom="@dimen/vs_10"
-                  android:focusable="false"
-                  android:orientation="horizontal">
-                                          <LinearLayout
-                                              android:id="@+id/llSyncLine"
-                                              android:layout_width="@dimen/vs_0"
-                                              android:layout_weight="1"
-                                              android:layout_height="@dimen/vs_50"
-                                              android:background="@drawable/shape_setting_model_focus"
-                                              android:focusable="false"
-                                              android:gravity="center_vertical"
-                                              android:orientation="horizontal"
-                                              android:paddingLeft="@dimen/vs_20"
-                                              android:paddingRight="@dimen/vs_20">
-
-                                              <TextView
-                                                  android:layout_width="wrap_content"
-                                                  android:layout_height="wrap_content"
-                                                  android:text="当前线路"
-                                                  android:textColor="@android:color/white"
-                                                  android:textSize="@dimen/ts_24" />
-
-                                              <TextView
-                                                  android:layout_width="0dp"
-                                                  android:layout_height="wrap_content"
-                                                  android:layout_weight="1" />
-
-                                              <TextView
-                                                  android:id="@+id/tvSyncLine"
-                                                  android:layout_width="wrap_content"
-                                                  android:layout_height="wrap_content"
-                                                  android:ellipsize="middle"
-                                                  android:singleLine="true"
-                                                  android:textColor="@android:color/white"
-                                                  android:textSize="@dimen/ts_24" />
-                                          </LinearLayout>
-          </LinearLayout>'''
-          t = t.replace(anchor, new_row, 1)
-          write(p, t)
-          print("fragment_home sync-line row added")
-
-          # ---------- 8. HomeSettingFragment: bind + refresh the sync-line display ----------
+          # ---------- 8. HomeSettingFragment: sync status in the existing tvApi row ----------
           p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/fragment/HomeSettingFragment.java")
           t = read(p)
-          # 8a. field
-          anchor = "    private TextView tvApi;"
-          assert t.count(anchor) == 1
-          t = t.replace(anchor, anchor + "\n    private TextView tvSyncLine;", 1)
-          # 8b. refresh in onResume
-          old = """        if (tvApi != null) refreshApiDisplay();
-                  if (tvHomeApi != null) tvHomeApi.setText(getHomeSourceDisplayName());"""
-          assert t.count(old) == 1
-          t = t.replace(old, old + "\n        if (tvSyncLine != null) refreshSyncLine();", 1)
-          # 8c. helper method (insert before refreshApiDisplay)
-          anchor = """    /**
+          # 8a. refreshApiDisplay: show sync status (source + time) instead of the raw URL.
+          # The URL is still visible in config management; the main Settings page shows
+          # what the user actually needs: is the cache fresh, and where did it come from.
+          old = """    /**
                * 配置地址显示: 优先显示主页配置(第一条启用配置)的地址
-               */"""
-          assert t.count(anchor) == 1
-          helper = """    /**
-               * HMTV v1.0.17: 当前线路显示 -- 当前数据来源固定为本地缓存(启动只读缓存),
-               * 另显示最近一次成功同步的线路与时间; 从未同步过显示"未同步".
                */
-              private void refreshSyncLine() {
+              private void refreshApiDisplay() {
+                  try {
+                      List<ConfigBean> enabled = ConfigManager.getEnabledConfigs();
+                      if (enabled != null && !enabled.isEmpty() && enabled.get(0).apiUrl != null && !enabled.get(0).apiUrl.trim().isEmpty()) {
+                          tvApi.setText(enabled.get(0).apiUrl.trim());
+                      } else {
+                          tvApi.setText(Hawk.get(HawkConfig.API_URL, ""));
+                      }
+                  } catch (Exception ignored) {
+                      tvApi.setText(Hawk.get(HawkConfig.API_URL, ""));
+                  }
+              }"""
+          assert t.count(old) == 1, "refreshApiDisplay anchor count != 1"
+          new = """    /**
+               * HMTV v1.0.17: 配置行显示同步状态 -- 当前数据来源固定为本地缓存(启动只读缓存),
+               * 显示最近一次成功同步的线路与时间; 从未同步过显示"本地缓存(未同步)".
+               * 复用既有 tvApi, 不新增布局 ID(构建 #17/#18 证实新增 R.id 在 CI 上不可靠).
+               */
+              private void refreshApiDisplay() {
                   try {
                       long ts = Hawk.get(HawkConfig.CONFIG_SYNC_TIME, 0L);
                       String src = Hawk.get(HawkConfig.CONFIG_SYNC_SOURCE, "");
-                      if (ts <= 0L || src == null || src.isEmpty()) {
-                          tvSyncLine.setText("本地缓存(未同步)");
-                      } else {
+                      if (ts > 0L && src != null && !src.isEmpty()) {
                           java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault());
-                          tvSyncLine.setText("本地缓存 · " + src + " " + fmt.format(new java.util.Date(ts)));
+                          tvApi.setText("本地缓存 · " + src + " " + fmt.format(new java.util.Date(ts)));
+                      } else {
+                          tvApi.setText("本地缓存(未同步)");
                       }
                   } catch (Throwable th) {
-                      tvSyncLine.setText("本地缓存");
+                      tvApi.setText("本地缓存");
                   }
-              }
-
-          """ + anchor
-          t = t.replace(anchor, helper, 1)
-          # 8d. bind in init() + HOME_DEFAULT_SHOW display default true
-          old = """        tvApi = findViewById(R.id.tvApi);
-                  refreshApiDisplay();"""
-          assert t.count(old) == 1
-          t = t.replace(old, """        tvApi = findViewById(R.id.tvApi);
-                  refreshApiDisplay();
-                  tvSyncLine = findViewById(R.id.tvSyncLine);
-                  refreshSyncLine();""", 1)
+              }"""
+          t = t.replace(old, new, 1)
+          # 8b. HOME_DEFAULT_SHOW display default true
           assert t.count('tvHomeDefaultShow.setText(Hawk.get(HawkConfig.HOME_DEFAULT_SHOW, false) ? "开启" : "关闭");') == 1
           t = t.replace('tvHomeDefaultShow.setText(Hawk.get(HawkConfig.HOME_DEFAULT_SHOW, false) ? "开启" : "关闭");',
                         'tvHomeDefaultShow.setText(Hawk.get(HawkConfig.HOME_DEFAULT_SHOW, true) ? "开启" : "关闭");', 1)
           write(p, t)
-          print("HomeSettingFragment patched (sync-line display + auto-live default)")
+          print("HomeSettingFragment patched (sync status in tvApi + auto-live default)")
 
           # ---------- 9. LivePlayActivity: playlist cache on live entry ----------
           p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/LivePlayActivity.java")
