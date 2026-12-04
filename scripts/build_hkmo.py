@@ -49,6 +49,18 @@ VERIFIED = {
  "TVB Plus": ["https://cdn3.indevs.in/stream/tvb/tvbp/"],
  "TVB娱乐新闻台": ["https://cc.123.rr.kg/163189/ylxw"],
  "TVB1": ["https://cc.123.rr.kg/163189/tvb1"],
+ # Relayed via Cloudflare Worker tvbox-relay (tv.jpower.cc.cd) — the only
+ # China-reachable path for these 163189 IDs (cdn6/qd.je are 0/25 from China).
+ # Verified 2026-12-04: all 8 return valid m3u8 through the relay; ViuTV/NOW
+ # master declares 1920x1080, the rest were segment-probed 1080p/720p.
+ "ViuTV": ["https://tv.jpower.cc.cd/cdn.qd.je/163189/viu"],
+ "澳視澳門": ["https://tv.jpower.cc.cd/cdn.qd.je/163189/asam"],
+ "澳視衛星": ["https://tv.jpower.cc.cd/cdn.qd.je/163189/as"],
+ "Lotus TV": ["https://tv.jpower.cc.cd/cdn.qd.je/163189/amlh"],
+ "TVB星河": ["https://tv.jpower.cc.cd/cdn6.cc.cd/163189/tvbxh"],
+ "TVB亚洲武侠": ["https://tv.jpower.cc.cd/cdn6.cc.cd/163189/yzwx"],
+ "NOW新闻台": ["https://tv.jpower.cc.cd/cdn.qd.je/163189/now"],
+ "龙华电影": ["https://tv.jpower.cc.cd/cdn6.cc.cd/163189/lhdy"],
 }
 # Channels with NO China-reachable source yet (their only sources are on
 # dead-from-China domains: cdn6.cc.cd / cdn.qd.je / jdshipin / i-cable).
@@ -59,9 +71,7 @@ VERIFIED = {
 #  凤凰香港 on the China Mobile OTT / 162.19.247.76 relay; 华丽翡翠台 has no
 #  non-jdshipin source anywhere.)
 NO_CHINA_SOURCE = {
- "ViuTV", "澳视澳门", "澳视卫星", "Lotus TV",
- "TVB星河", "TVB亚洲武侠", "NOW新闻台",
- "龙华电影", "凤凰香港", "华丽翡翠台",
+ "凤凰香港", "华丽翡翠台",
 }
 # channels with no verified replacement yet (stay on upstream, likely jdshipin):
 # TVB星河, 凤凰香港, TVB娱乐新闻台, 华丽翡翠台, 澳门卫视.
@@ -75,7 +85,7 @@ def canon(name):
     n = n.replace('无线新闻台','無綫新聞台').replace('无线新闻','無綫新聞台')
     return n.strip()
 
-HK_NAMES = ["翡翠台","明珠台","無綫新聞台","TVB Plus","TVB","ViuTV","VIUTV","J2","HOY","港台電視","RTHK","鳳凰香港","凤凰香港","Now新聞","有線新聞","無綫星河","千禧經典","TVB星河","TVB生活","TVB娛樂","翡翠","明珠","HOY資訊","HOY TV","Asian Drama","Golden Jade","Celestial","HOY Infotainment","Hong Kong International","BSTV","TVB Finance","TVB News","ViuTVsix","ViuTV 6","Cable"]
+HK_NAMES = ["翡翠台","明珠台","無綫新聞台","TVB Plus","TVB","ViuTV","VIUTV","J2","HOY","港台電視","RTHK","鳳凰香港","凤凰香港","Now新聞","NOW新闻台","有線新聞","無綫星河","千禧經典","TVB星河","TVB生活","TVB娛樂","翡翠","明珠","HOY資訊","HOY TV","Asian Drama","Golden Jade","Celestial","HOY Infotainment","Hong Kong International","BSTV","TVB Finance","TVB News","ViuTVsix","ViuTV 6","Cable","龙华"]
 MO_NAMES = ["澳視","澳门卫视","澳門衛視","TDM","Canal Macau","Lotus","澳视澳门","澳视卫星","澳門"]
 EXCLUDE = ["TVBS","台视","三立","东森","纬来","民视","中视","华视","公视","TVBS新闻","J2","澳门卫视","澳亚卫视","MASTV"]  # J2 ceased 2024-04-22; 澳门卫视 (澳亚卫视) bankrupt 2024-07-16, ceased 2024-11-20
 
