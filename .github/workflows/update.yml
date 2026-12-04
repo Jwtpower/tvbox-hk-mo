@@ -26,11 +26,11 @@ jobs:
         run: |
           git config user.name "hkmo-bot"
           git config user.email "hkmo-bot@users.noreply.github.com"
-          git add output/hk-mo.m3u output/report.json
+          git add output/hk-mo.m3u output/hk-mo-tw.m3u output/report.json
           git diff --cached --quiet || git commit -m "auto-update hk-mo $(date -u +%Y-%m-%dT%H:%M:%SZ)"
           git push
       - name: Purge jsDelivr cache (app reads via jsDelivr; @main caches up to 12h, stale cache already bit us once on 2026-12-04)
         run: |
-          for f in tvbox-config.json output/hk-mo.m3u output/tw.m3u; do
+          for f in tvbox-config.json output/hk-mo.m3u output/tw.m3u output/hk-mo-tw.m3u output/cn.m3u; do
             curl -s "https://purge.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/$f" || true
           done
