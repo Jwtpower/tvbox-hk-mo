@@ -1,9 +1,9 @@
-# Build HK-BOX APK in GitHub Actions (cloud) — no local Gradle needed.
+# Build HMTV APK in GitHub Actions (cloud) — no local Gradle needed.
 # Clones kkln77620/TVBoxOS @ 4d41b03, bakes in the HK/MO/TW config and the
-# HK-BOX name, builds the arm64 APK, and publishes it as a GitHub Release
+# HMTV name, builds the arm64 APK, and publishes it as a GitHub Release
 # so the app's built-in updater (Github.java -> Jwtpower/tvbox-hk-mo)
 # and users can download it directly.
-name: Build HK-BOX APK
+name: Build HMTV APK
 
 on:
   workflow_dispatch:
@@ -18,7 +18,7 @@ jobs:
       # Our own repo holds the encrypted signing key (keystore/*.enc) - the
       # upstream checkout below lands in TVBoxOS/ only, so without this the
       # keystore file is not in the workspace at all (run #11 failed here).
-      - name: Checkout HK-BOX repo (encrypted signing key)
+      - name: Checkout HMTV repo (encrypted signing key)
         uses: actions/checkout@v4
         with:
           path: hkbox
@@ -48,7 +48,7 @@ jobs:
           yes | "$MGR" --licenses || true
           "$MGR" "platforms;android-34" "build-tools;34.0.0" "platform-tools"
 
-      - name: Patch HK-BOX (name, baked-in config, self-update repo, phone+TV)
+      - name: Patch HMTV (name, baked-in config, self-update repo, phone+TV)
         working-directory: TVBoxOS
         run: |
           python3 << 'PY'
@@ -379,7 +379,7 @@ jobs:
           # (3) The config now has a SINGLE live (the combined hk-mo-tw.m3u):
           #     parseJson only ever reads lives[0], so a second live group
           #     (Taiwan) was never loaded. The combined file carries all
-          #     channels with their group-title (香港/台湾), which the player
+          #     channels with their group-title (\u9999\u6e2f/\u53f0\u6e7e), which the player
           #     splits into groups.
           p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
           t = p.read_text()
@@ -429,6 +429,630 @@ jobs:
           p.write_text(t)
           print("HomeActivity useCache patched")
           print("patched OK")
+
+          # ================= HMTV v1.0.17 (cache-first, auto-live, silent bg refresh, cfg primary) =================
+          # HMTV v1.0.17 patch — applied on top of the v1.0.16-patched source.
+          # Run from the TVBoxOS root. Exits non-zero on any anchor miss.
+          import pathlib, re
+
+          def read(p):
+              return pathlib.Path(p).read_text()
+
+          def write(p, t):
+              pathlib.Path(p).write_text(t)
+
+          # ---------- 1. Rename HMTV + cfg primary URL (strings.xml) ----------
+          p = pathlib.Path("app/src/main/res/values/strings.xml")
+          t = read(p)
+          assert t.count('<string name="app_name">HK-BOX</string>') == 1
+          t = t.replace('<string name="app_name">HK-BOX</string>', '<string name="app_name">HMTV</string>', 1)
+          assert "tvbox-hkmo-live.jefferywutao.workers.dev/tvbox-config.json" in t
+          t = t.replace("https://tvbox-hkmo-live.jefferywutao.workers.dev/tvbox-config.json",
+                        "https://cfg.jpower.cc.cd/tvbox-config.json", 1)
+          write(p, t)
+
+          p = pathlib.Path("app/src/main/res/values-zh/strings.xml")
+          t = read(p)
+          assert t.count('<string name="app_name">HK-BOX</string>') == 1
+          t = t.replace('<string name="app_name">HK-BOX</string>', '<string name="app_name">HMTV</string>', 1)
+          write(p, t)
+          print("strings renamed to HMTV + cfg primary")
+
+          # ---------- 2. OkGoHelper: 30s -> 5s (fast failover) ----------
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/util/OkGoHelper.java")
+          t = read(p)
+          assert t.count("DEFAULT_MILLISECONDS = 30000;") == 1, "OkGoHelper 30000 anchor"
+          t = t.replace("DEFAULT_MILLISECONDS = 30000;", "DEFAULT_MILLISECONDS = 5000;", 1)
+          write(p, t)
+          print("OkGoHelper timeout 30000 -> 5000")
+
+          # ---------- 3. HawkConfig: sync-state keys ----------
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/util/HawkConfig.java")
+          t = read(p)
+          anchor = '    public static final String LIVE_URL = "live_url";'
+          assert t.count(anchor) == 1
+          t = t.replace(anchor, anchor + '\n    public static final String CONFIG_SYNC_SOURCE = "config_sync_source"; // 最近成功同步的线路名\n    public static final String CONFIG_SYNC_TIME = "config_sync_time"; // 最近成功同步的时间戳(ms)\n    public static final String BG_SYNC_TS = "bg_sync_ts"; // 上次后台同步尝试的时间戳(ms)', 1)
+          write(p, t)
+          print("HawkConfig sync keys added")
+
+          # ---------- 4. ApiConfig ----------
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = read(p)
+
+          # 4a. CONFIG_MIRRORS: cfg primary + labels, drop workers.dev + raw (4 lines)
+          m = re.search(r"    private static final String\[\]\[\] CONFIG_MIRRORS = \{.*?\n    \};", t, re.S)
+          assert m, "CONFIG_MIRRORS block not found"
+          new_mirrors = '''    // Order (v1.0.17): cfg.jpower.cc.cd first (custom domain, fast from China),
+              // then jsDelivr / fastly / gcore. GitHub raw + the workers subdomain removed:
+              // raw is unreachable from China, the workers subdomain is slow/timeouts.
+              // Each entry: {config URL, playlist prefix, short label}.
+              private static final String[][] CONFIG_MIRRORS = {
+                      {"https://cfg.jpower.cc.cd/tvbox-config.json", "https://cfg.jpower.cc.cd/", "Cloudflare"},
+                      {"https://cdn.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/tvbox-config.json", "https://cdn.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/", "jsDelivr"},
+                      {"https://fastly.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/tvbox-config.json", "https://fastly.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/", "fastly"},
+                      {"https://gcore.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/tvbox-config.json", "https://gcore.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/", "gcore"}
+              };'''
+          t = t[:m.start()] + new_mirrors + t[m.end():]
+          assert "raw.githubusercontent" not in t, "raw mirror still present"
+          assert "workers.dev" not in t, "workers.dev still present"
+
+          # 4b. mirrorLabel() helper + file helpers + silent refresh, inserted after resolveMirrorLivesPrefix
+          anchor = """    private String resolveMirrorLivesPrefix() {
+                  if (configMirrorIndex < CONFIG_MIRRORS.length) {
+                      return CONFIG_MIRRORS[configMirrorIndex][1];
+                  }
+                  return LIVES_PREFIX;
+              }
+          """
+          assert t.count(anchor) == 1, "resolveMirrorLivesPrefix anchor"
+          helper = anchor + """
+              private String mirrorLabel() {
+                  if (configMirrorIndex >= 0 && configMirrorIndex < CONFIG_MIRRORS.length) return CONFIG_MIRRORS[configMirrorIndex][2];
+                  return "";
+              }
+
+              // HMTV v1.0.17: playlist cache file for a live URL (read on live entry, written on fetch / bg sync)
+              public static File livePlaylistCacheFile(String liveUrl) {
+                  return new File(App.getInstance().getFilesDir().getAbsolutePath() + "/live_" + MD5.encode(liveUrl) + ".m3u");
+              }
+
+              public static String readFileToString(File f) {
+                  try {
+                      java.io.FileInputStream fis = new java.io.FileInputStream(f);
+                      java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                      byte[] buf = new byte[8192];
+                      int n;
+                      while ((n = fis.read(buf)) != -1) bos.write(buf, 0, n);
+                      fis.close();
+                      return new String(bos.toByteArray(), "UTF-8");
+                  } catch (Throwable th) {
+                      return null;
+                  }
+              }
+
+              // Atomic file swap: write tmp, then rename (a concurrent reader sees old or new, never partial)
+              public static boolean writeFileAtomic(File target, String content) {
+                  try {
+                      File tmp = new File(target.getAbsolutePath() + ".tmp");
+                      File parent = target.getParentFile();
+                      if (parent != null && !parent.exists()) parent.mkdirs();
+                      java.io.FileOutputStream fos = new java.io.FileOutputStream(tmp);
+                      fos.write(content.getBytes("UTF-8"));
+                      fos.flush();
+                      fos.close();
+                      if (target.exists()) target.delete();
+                      return tmp.renameTo(target);
+                  } catch (Throwable th) {
+                      th.printStackTrace();
+                      return false;
+                  }
+              }
+
+              // HMTV v1.0.17: silent background refresh (Stale-While-Revalidate).
+              // Throttled to once per hour. Fetches config + playlist, validates,
+              // atomically swaps the disk cache. NEVER touches in-memory state
+              // (no parseJson / loadLives here) -- the next cold start / live
+              // entry reads the new cache on the main thread.
+              public void refreshConfigSilent() {
+                  try {
+                      long now = System.currentTimeMillis();
+                      long last = Hawk.get(HawkConfig.BG_SYNC_TS, 0L);
+                      if (now - last < 3600000L) return;
+                      Hawk.put(HawkConfig.BG_SYNC_TS, now);
+                      final String apiUrl = resolveApiUrl();
+                      if (apiUrl.isEmpty() || !isOurConfigUrl(apiUrl)) return;
+                      fetchRawConfig(0, apiUrl);
+                  } catch (Throwable th) {
+                      th.printStackTrace();
+                  }
+              }
+
+              private void fetchRawConfig(final int mirrorIdx, final String apiUrl) {
+                  if (mirrorIdx >= CONFIG_MIRRORS.length) return;
+                  final String configUrl = CONFIG_MIRRORS[mirrorIdx][0];
+                  OkGo.<String>get(configUrl)
+                          .headers("User-Agent", userAgent)
+                          .headers("Accept", requestAccept)
+                          .execute(new AbsCallback<String>() {
+                              @Override
+                              public String convertResponse(okhttp3.Response response) throws Throwable {
+                                  return response.body().string();
+                              }
+
+                              @Override
+                              public void onSuccess(Response<String> response) {
+                                  try {
+                                      String json = response.body();
+                                      com.google.gson.JsonObject obj = new com.google.gson.Gson().fromJson(json, com.google.gson.JsonObject.class);
+                                      com.google.gson.JsonArray lives = (obj != null && obj.has("lives")) ? obj.getAsJsonArray("lives") : null;
+                                      if (lives == null || lives.size() == 0) throw new RuntimeException("no lives");
+                                      String liveUrl = lives.get(0).getAsJsonObject().get("url").getAsString();
+                                      if (liveUrl == null || liveUrl.isEmpty()) throw new RuntimeException("no live url");
+                                      // rewrite playlist prefix to the mirror that served this config (same as foreground path)
+                                      json = json.replace(LIVES_PREFIX, CONFIG_MIRRORS[mirrorIdx][1]);
+                                      File cache = new File(App.getInstance().getFilesDir().getAbsolutePath() + "/" + MD5.encode(apiUrl));
+                                      if (!writeFileAtomic(cache, json)) throw new RuntimeException("write config cache failed");
+                                      fetchRawPlaylist(liveUrl, CONFIG_MIRRORS[mirrorIdx][2]);
+                                  } catch (Throwable th) {
+                                      th.printStackTrace();
+                                      fetchRawConfig(mirrorIdx + 1, apiUrl);
+                                  }
+                              }
+
+                              @Override
+                              public void onError(Response<String> response) {
+                                  super.onError(response);
+                                  fetchRawConfig(mirrorIdx + 1, apiUrl);
+                              }
+                          });
+              }
+
+              private void fetchRawPlaylist(final String liveUrl, final String sourceLabel) {
+                  OkGo.<String>get(liveUrl)
+                          .headers("User-Agent", userAgent)
+                          .execute(new AbsCallback<String>() {
+                              @Override
+                              public String convertResponse(okhttp3.Response response) throws Throwable {
+                                  return response.body().string();
+                              }
+
+                              @Override
+                              public void onSuccess(Response<String> response) {
+                                  try {
+                                      String m3u = response.body();
+                                      if (m3u == null || !m3u.startsWith("#EXTM3U")) throw new RuntimeException("bad m3u");
+                                      int count = 0, idx = 0;
+                                      while ((idx = m3u.indexOf("#EXTINF", idx)) != -1) { count++; idx += 7; }
+                                      if (count < 10) throw new RuntimeException("too few channels");
+                                      File cacheFile = livePlaylistCacheFile(liveUrl);
+                                      if (!writeFileAtomic(cacheFile, m3u)) throw new RuntimeException("write playlist cache failed");
+                                      Hawk.put(HawkConfig.CONFIG_SYNC_SOURCE, sourceLabel);
+                                      Hawk.put(HawkConfig.CONFIG_SYNC_TIME, System.currentTimeMillis());
+                                  } catch (Throwable th) {
+                                      th.printStackTrace();
+                                  }
+                              }
+
+                              @Override
+                              public void onError(Response<String> response) {
+                                  super.onError(response);
+                              }
+                          });
+              }
+          """
+          t = t.replace(anchor, helper, 1)
+
+          # 4c. Record last successful sync (source + time) in fetchConfig onSuccess
+          old = """                            parseJson(apiUrl, json);
+                                      try {
+                                          File cacheDir = cache.getParentFile();
+                                          if (!cacheDir.exists())
+                                              cacheDir.mkdirs();
+                                          if (cache.exists())
+                                              cache.delete();
+                                          FileOutputStream fos = new FileOutputStream(cache);
+                                          fos.write(json.getBytes("UTF-8"));
+                                          fos.flush();
+                                          fos.close();
+                                      } catch (Throwable th) {
+                                          th.printStackTrace();
+                                      }
+                                      callback.success();"""
+          assert t.count(old) == 1, "fetchConfig onSuccess anchor count != 1"
+          new = old.replace("                            callback.success();",
+          """                            // HMTV v1.0.17: record last successful sync (for Settings display)
+                                      Hawk.put(HawkConfig.CONFIG_SYNC_SOURCE, mirrorLabel());
+                                      Hawk.put(HawkConfig.CONFIG_SYNC_TIME, System.currentTimeMillis());
+                                      callback.success();""", 1)
+          t = t.replace(old, new, 1)
+          write(p, t)
+          print("ApiConfig patched (mirrors/labels/silent-refresh/sync-store)")
+
+          # ---------- 5. HomeActivity: cache-first startup + auto-enter live + bg refresh ----------
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = read(p)
+          # 5a. useCache default true (field init + init())
+          assert t.count("    boolean useCacheConfig = false;") == 1
+          t = t.replace("    boolean useCacheConfig = false;", "    boolean useCacheConfig = true;", 1)
+          assert t.count("        useCacheConfig = false;") == 1
+          t = t.replace("        useCacheConfig = false;", "        useCacheConfig = true;", 1)
+          # 5b. reHome / reloadHome use cache (revert v1.0.16 false -> true)
+          assert t.count('bundle.putBoolean("useCache", false);') == 2, "reHome/reloadHome anchor count != 2"
+          t = t.replace('bundle.putBoolean("useCache", false);', 'bundle.putBoolean("useCache", true);')
+          # 5c. auto-enter live by default (HOME_DEFAULT_SHOW default false -> true)
+          assert t.count("if (Hawk.get(HawkConfig.HOME_DEFAULT_SHOW, false)) {") == 1
+          t = t.replace("if (Hawk.get(HawkConfig.HOME_DEFAULT_SHOW, false)) {", "if (Hawk.get(HawkConfig.HOME_DEFAULT_SHOW, true)) {", 1)
+          # 5d. trigger silent background refresh after a cache-first config load
+          old = """            @Override
+                      public void success() {
+                          dataInitOk = true;
+                          if (ApiConfig.get().getSpider().isEmpty()) {
+                              jarInitOk = true;
+                          }"""
+          assert t.count(old) == 1, "HomeActivity loadConfig success anchor count != 1"
+          new = """            @Override
+                      public void success() {
+                          dataInitOk = true;
+                          // HMTV v1.0.17: startup read cache; refresh silently in background (throttled, atomic, never touches live memory)
+                          if (useCacheConfig) ApiConfig.get().refreshConfigSilent();
+                          if (ApiConfig.get().getSpider().isEmpty()) {
+                              jarInitOk = true;
+                          }"""
+          t = t.replace(old, new, 1)
+          write(p, t)
+          print("HomeActivity patched (cache-first + auto-live + bg refresh)")
+
+          # ---------- 6. activity_home.xml: hide useless VOD nav items ----------
+          p = pathlib.Path("app/src/main/res/layout/activity_home.xml")
+          t = read(p)
+          for nav in ["navSearch", "navCollect", "navHistory", "navCache"]:
+              # each nav item is a LinearLayout with android:id="@+id/<nav>" followed by layout attrs; add visibility=gone to its opening tag
+              m = re.search(r'(<LinearLayout\n                android:id="@\+id/' + nav + r'"\n)', t)
+              assert m, f"nav {nav} anchor not found"
+              t = t[:m.end()] + '                android:visibility="gone"\n' + t[m.end():]
+          write(p, t)
+          print("activity_home nav hidden (search/collect/history/cache)")
+
+          # ---------- 7. fragment_home.xml: add "current line" row ----------
+          p = pathlib.Path("app/src/main/res/layout/fragment_home.xml")
+          t = read(p)
+          # anchor: end of the llHomeApi block (the ">" TextView) + row close; insert a new row after it
+          anchor = '''                                <TextView
+                                              android:layout_width="wrap_content"
+                                              android:layout_height="wrap_content"
+                                              android:text=">"
+                                              android:textColor="@android:color/white"
+                                              android:textSize="@dimen/ts_24" />
+                                      </LinearLayout>
+          </LinearLayout>'''
+          assert t.count(anchor) == 1, "fragment_home llHomeApi end anchor count != 1"
+          new_row = anchor + '''
+
+
+          <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="@dimen/vs_50"
+                  android:layout_marginBottom="@dimen/vs_10"
+                  android:focusable="false"
+                  android:orientation="horizontal">
+                                          <LinearLayout
+                                              android:id="@+id/llSyncLine"
+                                              android:layout_width="@dimen/vs_0"
+                                              android:layout_weight="1"
+                                              android:layout_height="@dimen/vs_50"
+                                              android:background="@drawable/shape_setting_model_focus"
+                                              android:focusable="false"
+                                              android:gravity="center_vertical"
+                                              android:orientation="horizontal"
+                                              android:paddingLeft="@dimen/vs_20"
+                                              android:paddingRight="@dimen/vs_20">
+
+                                              <TextView
+                                                  android:layout_width="wrap_content"
+                                                  android:layout_height="wrap_content"
+                                                  android:text="当前线路"
+                                                  android:textColor="@android:color/white"
+                                                  android:textSize="@dimen/ts_24" />
+
+                                              <TextView
+                                                  android:layout_width="0dp"
+                                                  android:layout_height="wrap_content"
+                                                  android:layout_weight="1" />
+
+                                              <TextView
+                                                  android:id="@+id/tvSyncLine"
+                                                  android:layout_width="wrap_content"
+                                                  android:layout_height="wrap_content"
+                                                  android:ellipsize="middle"
+                                                  android:singleLine="true"
+                                                  android:textColor="@android:color/white"
+                                                  android:textSize="@dimen/ts_24" />
+                                          </LinearLayout>
+          </LinearLayout>'''
+          t = t.replace(anchor, new_row, 1)
+          write(p, t)
+          print("fragment_home sync-line row added")
+
+          # ---------- 8. HomeSettingFragment: bind + refresh the sync-line display ----------
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/fragment/HomeSettingFragment.java")
+          t = read(p)
+          # 8a. field
+          anchor = "    private TextView tvApi;"
+          assert t.count(anchor) == 1
+          t = t.replace(anchor, anchor + "\n    private TextView tvSyncLine;", 1)
+          # 8b. refresh in onResume
+          old = """        if (tvApi != null) refreshApiDisplay();
+                  if (tvHomeApi != null) tvHomeApi.setText(getHomeSourceDisplayName());"""
+          assert t.count(old) == 1
+          t = t.replace(old, old + "\n        if (tvSyncLine != null) refreshSyncLine();", 1)
+          # 8c. helper method (insert before refreshApiDisplay)
+          anchor = """    /**
+               * 配置地址显示: 优先显示主页配置(第一条启用配置)的地址
+               */"""
+          assert t.count(anchor) == 1
+          helper = """    /**
+               * HMTV v1.0.17: 当前线路显示 -- 当前数据来源固定为本地缓存(启动只读缓存),
+               * 另显示最近一次成功同步的线路与时间; 从未同步过显示"未同步".
+               */
+              private void refreshSyncLine() {
+                  try {
+                      long ts = Hawk.get(HawkConfig.CONFIG_SYNC_TIME, 0L);
+                      String src = Hawk.get(HawkConfig.CONFIG_SYNC_SOURCE, "");
+                      if (ts <= 0L || src == null || src.isEmpty()) {
+                          tvSyncLine.setText("本地缓存(未同步)");
+                      } else {
+                          java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault());
+                          tvSyncLine.setText("本地缓存 · " + src + " " + fmt.format(new java.util.Date(ts)));
+                      }
+                  } catch (Throwable th) {
+                      tvSyncLine.setText("本地缓存");
+                  }
+              }
+
+          """ + anchor
+          t = t.replace(anchor, helper, 1)
+          # 8d. bind in init() + HOME_DEFAULT_SHOW display default true
+          old = """        tvApi = findViewById(R.id.tvApi);
+                  refreshApiDisplay();"""
+          assert t.count(old) == 1
+          t = t.replace(old, """        tvApi = findViewById(R.id.tvApi);
+                  refreshApiDisplay();
+                  tvSyncLine = findViewById(R.id.tvSyncLine);
+                  refreshSyncLine();""", 1)
+          assert t.count('tvHomeDefaultShow.setText(Hawk.get(HawkConfig.HOME_DEFAULT_SHOW, false) ? "开启" : "关闭");') == 1
+          t = t.replace('tvHomeDefaultShow.setText(Hawk.get(HawkConfig.HOME_DEFAULT_SHOW, false) ? "开启" : "关闭");',
+                        'tvHomeDefaultShow.setText(Hawk.get(HawkConfig.HOME_DEFAULT_SHOW, true) ? "开启" : "关闭");', 1)
+          write(p, t)
+          print("HomeSettingFragment patched (sync-line display + auto-live default)")
+
+          # ---------- 9. LivePlayActivity: playlist cache on live entry ----------
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/LivePlayActivity.java")
+          t = read(p)
+          old = """    public void loadProxyLives(String url) {
+                  try {
+                      Uri parsedUrl = Uri.parse(url);
+                      url = new String(Base64.decode(parsedUrl.getQueryParameter("ext"), Base64.DEFAULT | Base64.URL_SAFE | Base64.NO_WRAP), "UTF-8");
+                      if (url.equals("")) {
+                          Toast.makeText(App.getInstance(), getString(R.string.act_live_play_empty_live_url), Toast.LENGTH_LONG).show();
+                          finish();
+                          return;
+                      }
+                  } catch (Throwable th) {
+                      Toast.makeText(App.getInstance(), getString(R.string.act_live_play_empty_channel), Toast.LENGTH_SHORT).show();
+                      finish();
+                      return;
+                  }
+                  showLoading();
+                  OkGo.<String>get(url).execute(new AbsCallback<String>() {
+
+                      @Override
+                      public String convertResponse(okhttp3.Response response) throws Throwable {
+                          return response.body().string();
+                      }
+
+                      @Override
+                      public void onSuccess(Response<String> response) {
+                          JsonArray livesArray;
+                          LinkedHashMap<String, LinkedHashMap<String, ArrayList<String>>> linkedHashMap = new LinkedHashMap<>();
+                          TxtSubscribe.parse(linkedHashMap, response.body());
+                          livesArray = TxtSubscribe.live2JsonArray(linkedHashMap);
+
+                          ApiConfig.get().loadLives(livesArray);
+                          List<LiveChannelGroup> list = ApiConfig.get().getChannelGroupList();
+                          if (list.isEmpty()) {
+                              Toast.makeText(App.getInstance(), getString(R.string.act_live_play_empty_channel), Toast.LENGTH_SHORT).show();
+                              finish();
+                              return;
+                          }
+                          liveChannelGroupList.clear();
+                          liveChannelGroupList.addAll(list);
+
+                          mHandler.post(new Runnable() {
+                              @Override
+                              public void run() {
+                                  LivePlayActivity.this.showSuccess();
+                                  initLiveState();
+                              }
+                          });
+                      }
+
+                      @Override
+                      public void onError(Response<String> response) {
+                          super.onError(response);
+                          Toast.makeText(App.getInstance(), getString(R.string.act_live_play_network_error), Toast.LENGTH_LONG).show();
+                          finish();
+                      }
+                  });
+              }"""
+          assert t.count(old) == 1, "loadProxyLives anchor count != 1"
+          new = """    public void loadProxyLives(String url) {
+                  try {
+                      Uri parsedUrl = Uri.parse(url);
+                      url = new String(Base64.decode(parsedUrl.getQueryParameter("ext"), Base64.DEFAULT | Base64.URL_SAFE | Base64.NO_WRAP), "UTF-8");
+                      if (url.equals("")) {
+                          Toast.makeText(App.getInstance(), getString(R.string.act_live_play_empty_live_url), Toast.LENGTH_LONG).show();
+                          finish();
+                          return;
+                      }
+                  } catch (Throwable th) {
+                      Toast.makeText(App.getInstance(), getString(R.string.act_live_play_empty_channel), Toast.LENGTH_SHORT).show();
+                      finish();
+                      return;
+                  }
+                  // HMTV v1.0.17: read cached playlist first (instant entry); fetch only on cache miss
+                  final String liveUrl = url;
+                  final java.io.File cacheFile = ApiConfig.livePlaylistCacheFile(liveUrl);
+                  if (cacheFile.exists()) {
+                      String cached = ApiConfig.readFileToString(cacheFile);
+                      if (cached != null && showLivesFromM3u(cached)) return;
+                  }
+                  showLoading();
+                  OkGo.<String>get(liveUrl).execute(new AbsCallback<String>() {
+
+                      @Override
+                      public String convertResponse(okhttp3.Response response) throws Throwable {
+                          return response.body().string();
+                      }
+
+                      @Override
+                      public void onSuccess(Response<String> response) {
+                          String body = response.body();
+                          try {
+                              ApiConfig.writeFileAtomic(cacheFile, body);
+                          } catch (Throwable th) {
+                              th.printStackTrace();
+                          }
+                          if (!showLivesFromM3u(body)) {
+                              Toast.makeText(App.getInstance(), getString(R.string.act_live_play_empty_channel), Toast.LENGTH_SHORT).show();
+                              finish();
+                          }
+                      }
+
+                      @Override
+                      public void onError(Response<String> response) {
+                          super.onError(response);
+                          Toast.makeText(App.getInstance(), getString(R.string.act_live_play_network_error), Toast.LENGTH_LONG).show();
+                          finish();
+                      }
+                  });
+              }
+
+              // Parse an m3u string into the live channel list and show it. Returns false if empty/invalid.
+              private boolean showLivesFromM3u(String m3u) {
+                  try {
+                      JsonArray livesArray;
+                      LinkedHashMap<String, LinkedHashMap<String, ArrayList<String>>> linkedHashMap = new LinkedHashMap<>();
+                      TxtSubscribe.parse(linkedHashMap, m3u);
+                      livesArray = TxtSubscribe.live2JsonArray(linkedHashMap);
+                      ApiConfig.get().loadLives(livesArray);
+                      List<LiveChannelGroup> list = ApiConfig.get().getChannelGroupList();
+                      if (list.isEmpty()) return false;
+                      liveChannelGroupList.clear();
+                      liveChannelGroupList.addAll(list);
+                      mHandler.post(new Runnable() {
+                          @Override
+                          public void run() {
+                              LivePlayActivity.this.showSuccess();
+                              initLiveState();
+                          }
+                      });
+                      return true;
+                  } catch (Throwable th) {
+                      th.printStackTrace();
+                      return false;
+                  }
+              }"""
+          t = t.replace(old, new, 1)
+          write(p, t)
+          print("LivePlayActivity patched (playlist cache)")
+          print("v1.0.17 patch OK")
+
+          # ================= HMTV v1.0.17b (revised: narrow landscape, settings, dark bg + migration) =================
+          # HMTV v1.0.17b patch (REVISED 2026-12-04 14:04 per Gemini + ChatGPT simulated review).
+          # 1) landscape: ONLY HomeActivity + LivePlayActivity + PlayActivity -> sensorLandscape
+          #    (all 15 was rejected by both reviewers: TV gains nothing, phone settings/input suffer,
+          #     rotation rebuild risk on activities without configChanges).
+          #    The 3 locked activities all declare configChanges incl. orientation|screenSize, so no rebuild.
+          # 2) settings by usage logic (hide VOD rows) — unchanged, both reviewers call it safe.
+          #    Initial focus is llHomeApi (visible, kept) — verified, no dead-focus risk.
+          # 3) background: DARK solid ColorDrawable(0xFF111111) instead of light gray
+          #    (both reviewers: light #F5F5F5 makes white channel text invisible, focus lost, night glare;
+          #     dark solid matches the existing dark UI with the same one-line change).
+          #    PLUS a one-time migration so the new default actually reaches existing installs:
+          #    if the stored wallpaper mode is "builtin" (the old default), rewrite it to "none" once.
+          # Run from the TVBoxOS root. Exits non-zero on any anchor miss.
+          import pathlib, re
+
+          def read(p):
+              return pathlib.Path(p).read_text()
+
+          def write(p, t):
+              pathlib.Path(p).write_text(t)
+
+          # ---------- 1. Landscape: only the 3 player/shell activities ----------
+          p = pathlib.Path("app/src/main/AndroidManifest.xml")
+          t = read(p)
+          # The base patch set all 15 to "sensor". Lock only these three.
+          for name in ["HomeActivity", "LivePlayActivity", "PlayActivity"]:
+              # find the <activity ... android:name="...<name>" ...> block and set its orientation
+              pat = re.compile(r'(<activity[^>]*android:name="[^"]*' + name + r'"[^>]*?android:screenOrientation=")sensor(")', re.S)
+              assert pat.search(t), f"orientation anchor for {name} not found"
+              t, n = pat.subn(r'\1sensorLandscape\2', t, count=1)
+              assert n == 1
+          write(p, t)
+          print("orientation: HomeActivity + LivePlayActivity + PlayActivity -> sensorLandscape (others stay sensor)")
+
+          # ---------- 2. Settings by usage logic: hide the two VOD parent rows ----------
+          # Parent row 1 holds llHomeShow + llHomeIcon; parent row 2 holds llHomeRec + llHomeNum.
+          # Hide the parent (removes the whole row + its empty space). Keep llApi/llHomeApi/llHomeLive/llSyncLine/llDebug.
+          p = pathlib.Path("app/src/main/res/layout/fragment_home.xml")
+          t = read(p)
+          parent = '''<LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="@dimen/vs_50"
+                  android:layout_marginBottom="@dimen/vs_10"
+                  android:focusable="false"
+                  android:orientation="horizontal">'''
+          for child in ["llHomeShow", "llHomeRec"]:
+              # anchor: parent opening tag immediately followed by the child opening tag
+              child_open = f'''                                <LinearLayout
+                                              android:id="@+id/{child}"'''
+              anchor = parent + "\n" + child_open
+              assert t.count(anchor) == 1, f"VOD parent row anchor for {child} count != 1"
+              gone_parent = parent.replace("<LinearLayout", '<LinearLayout\n        android:visibility="gone"', 1)
+              t = t.replace(anchor, gone_parent + "\n" + child_open, 1)
+          write(p, t)
+          print("settings: VOD rows (HomeShow/Icon/Rec/Num) hidden")
+
+          # ---------- 3. Dark solid background + one-time migration ----------
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/base/BaseActivity.java")
+          t = read(p)
+          # 3a. default wallpaper mode builtin -> none (so the app does not load image wallpapers)
+          old = 'String mode = Hawk.get(HawkConfig.WALLPAPER_MODE, "builtin");'
+          assert t.count(old) == 1, "WALLPAPER_MODE default anchor"
+          t = t.replace(old, 'String mode = Hawk.get(HawkConfig.WALLPAPER_MODE, "none");', 1)
+          # 3b. one-time migration: an existing install may already store "builtin" (the old default);
+          #     changing the code default alone would not reach it. Migrate builtin -> none once.
+          old = '''    public void changeWallpaper(boolean force) {
+                  String mode = Hawk.get(HawkConfig.WALLPAPER_MODE, "none");'''
+          assert t.count(old) == 1, "changeWallpaper head anchor"
+          t = t.replace(old, '''    public void changeWallpaper(boolean force) {
+                  // HMTV v1.0.17b: one-time migration — an upgrade may already store "builtin"
+                  // (the old default); the new default "none" alone would not reach it.
+                  if (!Hawk.get("wallpaper_migrated_17b", false)) {
+                      if ("builtin".equals(Hawk.get(HawkConfig.WALLPAPER_MODE, "none"))) {
+                          Hawk.put(HawkConfig.WALLPAPER_MODE, "none");
+                      }
+                      Hawk.put("wallpaper_migrated_17b", true);
+                  }
+                  String mode = Hawk.get(HawkConfig.WALLPAPER_MODE, "none");''', 1)
+          # 3c. fallback (when no wallpaper) -> dark solid color instead of the app_bg image
+          old = '            getWindow().setBackgroundDrawableResource(R.drawable.app_bg);'
+          assert t.count(old) == 1, "app_bg fallback anchor"
+          t = t.replace(old, '            getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF111111));', 1)
+          write(p, t)
+          print("background: default mode none + migration + fallback dark solid #111111")
+          print("v1.0.17b patch OK")
           PY
           grep -n "app_name\|app_source" app/src/main/res/values/strings.xml | head -3
           grep -n "app_name" app/src/main/res/values-zh/strings.xml
@@ -477,9 +1101,9 @@ jobs:
           chmod +x gradlew
           curl -sL -o app/libs/crosswalk-23.53.589.4-64bit.aar "https://raw.githubusercontent.com/o0HalfLife0o/crosswalk/master/releases/crosswalk/android/stable/23.53.589.4/crosswalk-23.53.589.4-64bit.aar"
           ./gradlew :app:assembleArm64GenericNormalRelease --no-daemon --console=plain --stacktrace
-          cp app/build/outputs/apk/arm64GenericNormal/release/*.apk HK-BOX-arm64.apk
+          cp app/build/outputs/apk/arm64GenericNormal/release/*.apk HMTV-arm64.apk
           rm app/libs/crosswalk-23.53.589.4-64bit.aar
-          ls -lh HK-BOX-arm64.apk
+          ls -lh HMTV-arm64.apk
 
       - name: Build armv7 APK
         working-directory: TVBoxOS
@@ -491,30 +1115,30 @@ jobs:
         run: |
           curl -sL -o app/libs/crosswalk-23.53.589.4.aar "https://raw.githubusercontent.com/o0HalfLife0o/crosswalk/master/releases/crosswalk/android/stable/23.53.589.4/crosswalk-23.53.589.4.aar"
           ./gradlew :app:assembleArmeabiGenericNormalRelease --no-daemon --console=plain --stacktrace
-          cp app/build/outputs/apk/armeabiGenericNormal/release/*.apk HK-BOX-armv7.apk
+          cp app/build/outputs/apk/armeabiGenericNormal/release/*.apk HMTV-armv7.apk
           rm app/libs/crosswalk-23.53.589.4.aar
-          ls -lh HK-BOX-armv7.apk
+          ls -lh HMTV-armv7.apk
 
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: HK-BOX-apk
-          path: TVBoxOS/HK-BOX-*.apk
+          name: HMTV-apk
+          path: TVBoxOS/HMTV-*.apk
 
       - name: Publish Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
-          name: HK-BOX v1.0.${{ github.run_number }}
+          name: HMTV v1.0.${{ github.run_number }}
           body: |
-            HK-BOX — 港澳台直播，开箱即用，无需登录、无需导入配置。
+            HMTV — 港澳台+国内直播，开箱即用，无需登录、无需导入配置。开机秒开（本地缓存）、后台自动更新、启动直接进直播。
             手机 + 电视通用：同一安装包，手机可竖屏浏览、横屏观看，电视遥控器操作。
             arm64 适用大多数新手机/电视盒子；armv7 适用老手机/老盒子。
             Built-in config: https://tvbox-hkmo-live.jefferywutao.workers.dev/tvbox-config.json (Cloudflare Worker; jsDelivr / fastly / gcore / raw are automatic fallbacks)
             Channels: 36 (21 HK/MO incl. Phoenix Chinese + InfoNews, 15 Taiwan incl. TVBS/SET/ETTV/CTV news via YouTube relay). Restart the app to refresh sources — v1.0.16 always re-fetches config + playlists on restart.
-            Release build, fixed signing key — installs over previous HK-BOX releases (v1.0.9 and earlier were debug-signed and must be uninstalled once before this version).
+            Release build, fixed signing key — installs over previous HK-BOX/HMTV releases (v1.0.9 and earlier were debug-signed and must be uninstalled once before this version).
           files: |
-            TVBoxOS/HK-BOX-arm64.apk
-            TVBoxOS/HK-BOX-armv7.apk
+            TVBoxOS/HMTV-arm64.apk
+            TVBoxOS/HMTV-armv7.apk
           draft: false
           prerelease: false
