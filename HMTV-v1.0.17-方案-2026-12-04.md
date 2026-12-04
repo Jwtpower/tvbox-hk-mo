@@ -284,3 +284,124 @@
 - 侧栏有收藏，点它进直播。
 - 手机竖起来时画面切到竖屏居中；横屏时仍是横屏；播放时左侧滑出选台不变。
 - 其余 v1.0.21 的验收项不变（手动刷新源、无豆瓣、只留直播+设置入口）。
+
+## v1.0.23 首页频道分组网格（2026-12-04 18:04，用户报首页与确认样稿不符后定；18:24 按 Gemini + ChatGPT 评审修订 P0+P1；18:48 按两家第二轮评审做第三轮修订；19:21 按两家第三轮评审做第四轮修订）
+
+### 用户定
+- 用户确认在跑 1.0.22，但首页与 16:36 确认的样稿不符：样稿首页中间是香港/澳门/台湾/中国四个分组的频道网格（点台就播），实际首页中间只有直播、设置两个快捷入口加一块空地。
+- 根因：v1.0.21/v1.0.22 只做了隐藏/显示（豆瓣去掉、快捷入口只留直播+设置、侧栏只留直播/收藏/设置），频道分组从来没做到首页上去——分组只存在于直播播放页左侧滑出的列表里。助理此前“自查”只验了 APK 静态项（布局标记/dex/ Manifest），没对过真正跑起来的首页与样稿，这是漏检。
+- 决定：按样稿把频道分组网格做到首页上，出 v1.0.23。
+
+### 第一版（18:15，补丁写好、本地测通）与评审结论
+- 第一版：复用 `tvHotListForGrid` 做 5 列频道网格 + 程序生成分组标签行（ApiConfig 分组名），点台带 groupName/channelName 进直播、按名字解析免疫收藏分组 index 0 漂移；刷新在 init() 末尾 + onFragmentResume()。
+- 用户 18:05 定“再全面检查一遍，让那两家也检查一遍”。助理自查 + Gemini（18:18）+ ChatGPT（18:22，中等推理）结论一致：设计方向通过，当前补丁不批准发版，必须修订。两家共识 P0：①配置加载时序（init+onFragmentResume 不够）②竖屏 5 列不可用（360dp 每格 ~60dp，CCTV/凤凰全截成 CCTV.../凤凰...）③按名找不到后回退数字下标会静默误播④加载/空/失败状态（别留空白首页）⑤标签行套滚动容器 + 防重 + 按分组名存选中态。用户 18:24 定按 P0+P1 修补丁。
+- 助理对源码核实后纠正 ChatGPT 两处错判（已写入修订版，不用再修）：分组顺序实际是香港/澳门/台湾/国内（与样稿一致，第一版简报写的“香港/国内/台湾/澳门”有误）；72 台 vs 100 条已聚合（上游把 100 条线路并成 72 个频道对象，网格显示的是 72 台）；豆瓣异步回调只更新已 detached 的旧 adapter，不会覆盖频道网格；收藏注入只动直播页自己的列表，首页不会多出第五个“收藏”标签。
+
+### 修订版改动（build #23，本地已验补丁在全新上游克隆上一次通过；未提交、未构建、未发版）
+**关键发现（P0-1，决定修法）**：`dataInitOk` 并不代表直播列表已解析。HMTV 配置是 FongMi 格式（lives[0] 是 m3u 地址），`ApiConfig.parseJson` 在 `loadConfig` 成功回调前只把 m3u 地址存下来、加一个占位分组（分组名就是本地代理地址 `http://127.0.0.1:9978/proxy?do=live...`），真正的 m3u 下载 + 解析只在 `LivePlayActivity.loadProxyLives()` 里发生。所以只挂“配置加载完成”钩子仍然不够——那时网格只能看到一个代理地址占位分组。修订版改为两步：①HomeActivity 在 `initData()` 的 ready 分支（`dataInitOk && jarInitOk`，成功与用户放弃重试都到这里）发出新事件 `RefreshEvent.TYPE_HOME_LIVE_READY = 19`（新常量，TYPE_REFRESH 是点播刷新、TYPE_LIVEPLAY_UPDATE 带 Bundle，都不能复用）；②UserFragment 收到事件后，若列表只有占位分组，自己按 `loadProxyLives` 同款逻辑解码 ext 参数、拉 m3u、`TxtSubscribe.parse` + `loadLives`，再刷新网格。`onFragmentResume()` 刷新保留作兜底。加载中只拉一次（`homeLiveLoading` 防重），失败不清空旧数据。
+1. **事件驱动刷新**：上段。另有 `homeConfigDone` 标记 + `getSourceBeanList()` 是否非空双重判断，区分“还在加载”与“加载完了但没数据”。
+2. **自适应列数**：列数按屏幕宽度算（目标单格 ~110dp， clamp 2–5 列：360dp 竖屏 3 列、横屏/TV 5 列），`setupHomeChannelGrid()` 与 `onConfigurationChanged()` 里都重算（重建 LayoutManager 时保存/恢复首个可见项；旋转不重置分组、不丢滚动）。条目样式在 adapter `convert()` 里收敛：14sp、单行、省略号、居中、48dp 高、6dp 边距（不改共享的 `item_source_tag.xml`，它还是直播源切换的 UI；其 selector 背景自带按压/焦点反馈，网格另有 TvRecyclerView 焦点缩放动画）。
+3. **按名找不到不再静默回退**：`initLiveState()` 里名字 trim 后比较；0 匹配或同名多条且 `channelIndex` 也无法区分时，Toast“频道已更新或不可用”并 `finish()`，不播。无名字的旧入口保留数字下标，但加越界校验，越界按上次播放恢复（`findLiveLastChannel`）。
+4. **状态提示**：程序生成的提示行（tag `home_status_view`，点失败态可重试）：加载中“正在加载频道…”、加载完无数据“暂无可用频道”、失败“频道加载失败，请重试”；有数据时隐藏。失败不清空 adapter。
+5. **标签行加固**：套 `HorizontalScrollView`（关滚动条），tag `home_group_bar` 防重（每次从当前布局按 tag 找，已存在就复用）；选中分组按名字存（`homeCurrentGroupName`，默认“香港”），刷新时按名恢复，找不到回退第一个分组；标签 `setFocusable(true)` + `setFocusableInTouchMode(false)`，遥控器可达。
+6. **固定展示顺序**：`HOME_GROUP_ORDER = [香港， 澳门， 台湾， 国内]`，从 ApiConfig 列表的副本里按此顺序取（共享列表本身不动）；只显示这四个分组。
+7. **防连点**：网格点台用 `FastClickCheckUtil.check(view)`（与直播页点台同款，500ms 内重复点击无效）。
+- 未动：侧栏 直播/收藏/设置、手动刷新源按钮、直播收藏（Hawk live_fav_channels）、sensor 方向、启动自动进直播。上轮 4 个遗留问题（收藏即时更新、Set 顺序、sensor→unspecified、侧栏收藏直达）仍延期，不在本版。
+
+### 第三轮修订（2026-12-04 18:48 用户批准“做第三轮修订”；Gemini 18:43 + ChatGPT 18:46 第二轮评审共识：方向正确、暂不批准发版，只修三处、其余冻结；本地已验，patchtest23d；未提交、未构建、未发版）
+两家第二轮评审一致确认：占位分组的发现属实，修订版方向正确，不推翻、不扩大重构范围。第三轮只改以下六项（前三项是共识必修，后三项是 ChatGPT P1/小修；其余全部冻结：拒播+Toast/finish、自适应列数、固定四分组顺序、独立条目样式、旧数据 UI 保护）。修订版 v1.0.23 节整段重写（工作流文件第 1225–2189 行，965 行），不是在修订版上打补丁——修订版的 `homeConfigDone` / `homeLiveLoading` / `homeLiveFailed` / `TYPE_HOME_LIVE_READY` 已全部删掉，0 残留。
+1. **共享加载器（P0，ApiConfig.requestLiveList + LiveLoadCallback）**：首页（UserFragment.ensureHomeLiveList）和直播页（LivePlayActivity.loadProxyLives）原来是两个独立的 m3u 加载入口，无共享并发控制——首页请求在途时进直播会再发一次请求，两边回调都调 `loadLives()`（先清空再重建共享列表），后到的回调会覆盖先到的、空/非法内容会清空共享列表、源切换后回来的旧请求会覆盖新源。现在一次轻量共享加载器：单飞（同一源已在加载 → 后来者加入等待，不再发请求）、代际（每次新请求 `liveGeneration++`，回调先对代际再提交——只在 `loadLives()` 上加 synchronized 不够，拦不住旧请求覆盖新结果）、提交前校验（m3u 先解析成临时对象再提交：HTTP 成功、内容非空、解析无异常、结果含有效频道、每组有非空组名；校验失败不清空 adapter、也不清空 ApiConfig 上次加载好的数据；不硬编码 72 台）、统一提交（主线程、同一把锁下校验代际+提交+收尾）、共享结果。尊重实际生效源（调用方仍从占位分组的代理地址解码 ext，不硬编码 cfg.jpower.cc.cd，Hawk LIVE_URL 覆盖照常生效）。占位分组判定保留（组名以 `http://127.0.0.1:9978` 开头 = 未加载）；顺序快路径保留（占位被替换后直播页不再重拉）。`loadProxyLives()` 是上游所有直播页路径（占位路径 + 历史源切换）都调的方法，改它就覆盖全部直播页加载。另：同名多行已由 `TxtSubscribe.parse` 按名合并（香港 34 行→18 台等），当前歌单组内无重名，防重名分支只是防御性代码。
+2. **可查询状态（P1，ApiConfig CONFIG_STATE_*/LIVE_STATE_*）**：`TYPE_HOME_LIVE_READY` 是非粘性事件——`initData()` 跑得比 ViewPager 创建/注册 UserFragment 快时事件就丢了，`homeConfigDone` 永远 false。现在状态放 ApiConfig：config 加载中/就绪/失败（HomeActivity ready 分支按 `getSourceBeanList()` 是否非空设定，成功与用户放弃重试都到这里），live 空闲/加载中/就绪/失败（加载器维护；空列表与损坏响应无法区分，统一按失败处理、旧数据保留，空态由 fragment 在展示时按“配置就绪+live 就绪+无展示分组”推导）。事件只通知状态变化：`TYPE_HOME_CONFIG_FINISHED = 19`（原名改名——它在配置初始化结束时发出，不是台单就绪时）+ 新增 `TYPE_HOME_LIVE_CHANGED = 20`（加载器完成/拒播回推时发出）；UserFragment 的 init() 与 onFragmentResume() 主动读最新状态再行动，不再等事件。没引 LiveData/RxJava/Kotlin Flow，没用粘性事件（防旧事件）。
+3. **优先排序 + 更严的真实数据判定（P1）**：`HOME_GROUP_ORDER` 白名单会静默丢掉不在 [香港， 澳门， 台湾， 国内] 里的分组（以后歌单改名/加组，首页会少分组而直播页还有，得发版才修）。改成优先排序：四组先按此顺序，再把其余真实分组按原顺序追加（不丢数据）。真实分组判定收紧：组名不是代理占位地址，且组内至少一个有效频道（有 ≥1 个非空播放地址）。展示列表仍从副本建，共享列表不动；点台传真实分组对象的名字+下标，不用展示位置当 ApiConfig 下标。
+4. **状态提示分清失败种类（P1）**：有旧数据、更新失败 → “频道更新失败，当前显示上次加载的频道。点击重试。”；配置加载失败（或用户放弃重试）→ “配置加载失败，点击重试”（点它按手动刷新源同款重启 HomeActivity、不走缓存）；首次加载失败仍是“频道加载失败，请重试”。加载中“正在加载频道…”、加载完无数据“暂无可用频道”不变。重试真正强制重拉：`retryHomeLiveLoad()` 用 `force=true` 调加载器，取 URL 的顺序是占位分组解码 → 上次请求的 URL（`liveRequestedUrl`，历史源切换失败后也能重试新源）→ 上次加载成功的 URL；有旧数据时普通刷新不再提前返回、不再被状态机卡住。
+5. **重名安全 + 拒播后回推（P1）**：点台 bundle 现在带 `liveGeneration`；直播页只在点台时的代际与当前代际一致时才用 `channelIndex` 消歧重名，否则拒播（不猜）。拒播时（0 匹配或重名无法确认）先发 `TYPE_HOME_LIVE_CHANGED` 再 `finish()`，首页刷新，不让用户继续点一个已不存在的台。无名字的旧入口里 `JavaUtil.findLiveLastChannel()` 的返回值加最终越界校验（空组/空列表时回退到 (0,0)，仅列表非空时）。
+6. **回调防泄漏小修**：加载器回调里 `isAdded() && getActivity() != null && !getActivity().isFinishing()` 再碰 UI；加载器自己完成加载、提交共享数据，fragment 销毁后不碰 adapter/tab，新建的 fragment 读共享数据渲染。另补：网格点台加 fragment 级 500ms 防连点（`FastClickCheckUtil` 只防同一个 item，两个不同台 500ms 内连点仍可能开两次直播）。
+- 已核实不用修（两家评审提过，助理对源码核实后确认）：旋转 `configChanges` 已在 Manifest 声明（screenSize|smallestScreenSize|screenLayout|orientation），旋转不重建 Activity；重试状态重置本来就已清 `homeLiveFailed`/`homeLiveLoading` 再拉；顺序快路径已保留。
+
+### 本地检测（2026-12-04 第三轮，patchtest23d 全新上游克隆 4d41b03）
+- 补丁从头到尾一次通过，打印到 `v1.0.23 patch OK`（v1.0.17 → v1.0.17b → v1.0.21 → v1.0.22 → v1.0.23 全链）。第三轮 v1.0.23 节为工作流文件第 1225–2189 行（965 行，整段重写；修订版是 1225–1796 行）。
+- 括号平衡（全链打到全新克隆上的前后对比）：ApiConfig 256/256 → 349/349（差 0，+93/+93，新增加载器）；UserFragment 72/72 → 157/157（差 0，+85/+85；修订版是 147/147，第三轮 +10）；LivePlayActivity 368/367 → 398/397（差 1 不变，是上游原有 `\"{name}\"`/`\"{date}\"` 字符串花括号，naive 计数误报；修订版是 402/401，第三轮 -4——`loadProxyLives` 的拉取逻辑搬进 ApiConfig 后方法变短）；HomeActivity 189/189 → 187/187（差 0；修订版 185，第三轮 +2——setConfigState 块）；RefreshEvent 3/3。真正检验是 CI 编译。
+- 接线核对（在打好补丁的克隆里逐项读过源码）：RefreshEvent 两个新常量在位，`TYPE_HOME_LIVE_READY` / `homeConfigDone` / `homeLiveLoading` / `homeLiveFailed` 全树 0 残留；ApiConfig 里 `requestLiveList` 定义 1 处 + `LiveLoadCallback` 5 处，`gen != liveGeneration` 校验在提交前、`isValidLiveJson(arr)` 校验在 `loadLives(arr)` 之前、`liveWaiters.clear()` 在代际切换时；加载器插在 `getChannelGroupList()` 之后（`getIjkCodes()` 之前），类内位置正确；HomeActivity ready 分支里 `setConfigState` + `TYPE_HOME_CONFIG_FINISHED` 在 `getSort` 之前；UserFragment 里 `ensureHomeLiveList` / `retryHomeLiveLoad`（`force=true`，取 URL 顺序占位解码 → `getLiveRequestedUrl()` → `getLiveLoadedUrl()`）/ 优先排序第二遍 `homeDisplayGroups.contains(g)` 追加 / 点台 `liveGeneration` 入 bundle / 500ms 跨 item 防连点均在位，`OkGo` 只剩豆瓣旧代码（首页加载不再自己拉 m3u）；LivePlayActivity 里 `loadProxyLives` 整段换成调 `requestLiveList`（解码 + 两处原 toast 保留，回调里 `isFinishing()` 守卫、空列表 toast + finish、共享列表复制 + `mHandler.post(showSuccess + initLiveState)`），拒播两处均先发 `TYPE_HOME_LIVE_CHANGED` 再 `finish()`，`homeGenerationOk` 门控、`homeLastOk` 越界校验均在位；v1.0.22 的 injectFavGroup / live_fav_channels / sensor 均还在；workflow YAML 解析通过。
+- 注意：本地检测只跑补丁脚本，不编译 Java、不跑真机。以下验收项必须真机过。
+
+### 第四轮修订（2026-12-04 19:21 用户批准“做第四轮修订”；Gemini + ChatGPT 第三轮评审共识：有条件通过设计、不批准当前版本直接发版，只修加载器与状态机、不扩范围；本地已验，patchtest23f；未提交、未构建、未发版）
+两家第三轮评审（Gemini 19:16、ChatGPT 19:16 中等推理）一致：第三轮最大的进步是统一了数据加载入口，最大的剩余风险是统一入口还没有建立完整的请求生命周期。第四轮只改以下 10 项（P0-1～P0-6 + P1-1～P1-4），不新增用户功能、不调冻结 UI、不动 v1.0.22 遗留问题、不把解析移出主线程（P2 延期）。v1.0.23 节现为工作流文件第 1225–2487 行（1263 行；第三轮是 1225–2189 行）。
+1. **P0-1 失败自动重试死循环（ChatGPT P0-1）**：首次失败置 LIVE_STATE_FAILED → `setLiveState` 发 `TYPE_HOME_LIVE_CHANGED` → UserFragment 的 `refresh()` 同步调 `ensureHomeLiveList()` → 无真实列表 → 又发请求 → LOADING → 又失败 → FAILED → 又请求……m3u 一直不通就无限循环。现在 `ensureHomeLiveList()` 按状态机办事：CONFIG_FAILED 显示配置失败；LIVE_FAILED 只显示失败、不再请求；LIVE_LOADING 等共享结果；CONFIG_LOADING 等配置；只有 CONFIG 就绪 + live 空闲/就绪才发起。仅显式重试（`retryHomeLiveLoad`，force=true）能从 FAILED 回到 LOADING。另：同一回调对象不再重复进 `liveWaiters`（加 contains 检查——之前 LOADING 事件会经 joinFlight 把 `homeLoadCallback` 再注册一次）。
+2. **P0-2 被取代的等待者拿到终态结果（ChatGPT P0-2）**：新 URL 的请求原来 `liveWaiters.clear()` 后静默丢掉旧等待者，旧请求的 `finishLiveLoad` 又因代际不符提前返回、谁也不通知。现在回调改成 `LiveLoadCallback.onLiveListLoaded(LiveLoadResult)`，`LiveLoadResult { SUCCESS, FAILED, SUPERSEDED }`；新请求接管时先把旧等待者取出、新请求注册好、再在锁外主线程通知旧等待者 SUPERSEDED。SUPERSEDED 不是网络错：首页收到后只重读共享状态（新请求完成时会再通知）；直播页收到后静默退出（不 toast、不 finish，由接管的新请求回调负责 UI）。
+3. **P0-3 配置变更失效（ChatGPT P0-3 + Gemini #2a）**：新增 `ApiConfig.invalidateLiveLoadForConfigChange()`，在 `HomeActivity.initData()` 开头调用（每次配置（重）加载的必经点：首次启动、手动刷新源、状态行点重试、对话框重试都重启 HomeActivity 再进 initData）：请求代际 +1、旧等待者 SUPERSEDED、configState 复位为 LOADING、live 跟踪清零；共享频道列表不清空（旧台单继续展示，直到新配置解析出来）。另：`ensureHomeLiveList()` 的快路径不再只看 `hasRealLiveList()`——“有旧数据”≠“当前源已加载成功”，快路径还要求 `liveLoadedUrl == 当前目标 URL`（占位解码，fallback 到 `getLiveRequestedUrl()`/`getLiveLoadedUrl()`）。静态状态不复位的问题（Gemini #2a 前半）随此修复：每次 initData 都复位。
+4. **P0-4 请求代际与数据版本分离（ChatGPT P0-4）**：`liveGeneration`（请求开始时 +1）拆成两把计数器——`liveRequestGeneration`（新请求 + 配置失效时 +1，只用于拒绝过期网络响应）与 `liveDataVersion`（仅在 `loadLives` 成功提交新数据时 +1）。点台 bundle 带 `liveDataVersion`，直播页重名消歧时拿它比对（旧版 bundle 的代际在请求开始就 +1，数据还是旧请求的那份时也会“对得上”）。
+5. **P0-5 按名解析用列表下标 + 恢复收藏注入（Gemini #1 + 两家都没发现的真回归）**：`initLiveState()` 按名匹配分支里 `lastChannelGroupIndex = gi` / `lastLiveChannelIndex = ci`（实际列表位置，不再用 `g.getGroupIndex()` / `it.getChannelIndex()`）；重名消歧拿 `ci` 与 bundle 的 channelIndex 比。**真回归：第三轮整段重写 `loadProxyLives()` 时丢了 v1.0.22 跟在 `addAll(list)` 后面的 `injectFavGroup()` 调用**——冷启动自动进直播（默认路径，占位 → loadProxyLives）与历史源切换时收藏分组根本不出现。第四轮已在新 wrapper 的 `addAll` 后补回；已在打好补丁的克隆里核对：两条 addAll 路径（initLiveChannelList else 分支 + loadProxyLives wrapper）都注入收藏分组。
+6. **P0-6 cfgOk：hasSources || hasLives（Gemini #2b + ChatGPT P1-2，潜伏）**：ready 分支原来只看 `getSourceBeanList()`——纯直播配置（无点播站）会被误判 CONFIG_FAILED。更深的问题经源码核实属实：`parseJson` 只往 `sourceBeanList` 里 put、从不清，失败的 loadConfig 也不会清掉旧站——ready 分支从列表推断会把 FAILED 误判成 READY。现在结果由 loadConfig 回调本身记录：`ApiConfig.configLoadOk`（success → true、error → false，含 "-1" 快路径；后台静默刷新只写缓存文件，不碰它），ready 分支只读它；initData 开头的 invalidate 把 configState 复位为 LOADING，ready 分支再按记录值断言。
+7. **P1-1 loadLives 破坏性提交（ChatGPT P1-1）**：上游 `loadLives()` 先 `clear()` 再逐条解析，某条缺 "name" 时 `obj.get("name").getAsString()` 抛 NPE——旧数据已毁。现在新增 `commitLiveList(arr)`：调用前先快照旧列表，loadLives 抛异常就恢复快照并按失败处理。`isValidLiveJson` 未再收紧（只校验“整体可解析且含有效频道”，不逐条否决——与快照恢复组合已覆盖全部崩溃向量；且不限制 URL scheme，http/https 之外的 scheme 照常用）。
+8. **P1-2 回调生命周期（ChatGPT P1-3）**：新增 `ApiConfig.cancelLiveLoad(cb)`；UserFragment `onDestroy()` 与 LivePlayActivity `onDestroy()`（无条件，在 `super.onDestroy()` 之后——初版误写进 `if (mVideoView != null)` 块里，已纠正）各删自己的等待者；`loadProxyLives` 回调里的 `mHandler.post()` 在 Runnable 内再判 `isFinishing() || isDestroyed()` 才 `showSuccess/initLiveState`。回调字段：直播页把回调存 `liveLoadCallback` 字段以便 onDestroy 删除；首页的 `homeLoadCallback` 本来就是字段。
+9. **P1-3 统一上次播放恢复（Gemini #3 + ChatGPT P1-5）**：抽出 `homeSafeLastChannel()` 一个 helper，内层 else（bundle 有但无名字）与外层 else（无 extras——冷启动自动进直播路径）共用；只判 Pair 里两个 Integer 的空安全与越界，(0,0) 兜底仅当列表非空且第一组真有频道，否则返回 (-1,-1)（调用方保留原下标）。未改上游 `findLiveLastChannel` 本身。
+10. **P1-4 原子提交 + 通知顺序（ChatGPT P1-4）**：`finishLiveLoad` 里一个 synchronized 块内完成：代际校验 → 提交列表（经 commitLiveList）→ 置 liveState → 抓等待者列表 + 数据版本；锁释放后先 `postLiveChanged()` 再逐个通知等待者。入口与提交都在主线程串行，文档已注明。`setLiveState()` 拆出 `postLiveChanged()` 供 finishLiveLoad 复用（只在状态真变时发事件）。
+- 已核实是错判、不修：Gemini #1 的机制说法（“收藏分组 groupIndex 陈旧导致错位”）是错的——v1.0.22 的 `injectFavGroup()` 末尾 `reindexGroups()` 每次都把 groupIndex 设成列表位置，不存在旧值；但改 gi/ci 本身正确。Gemini #3 与 ChatGPT P1-5 的“Pair 本身可能为 null”是错的——`JavaUtil.findLiveLastChannel()` 是 Kotlin 非空返回，永不为 null；只做了值级空安全与越界校验。另：`refreshConfigSilent` 只写缓存文件、不碰内存状态，与第四轮改动无交互。
+
+### 本地检测（2026-12-04 第四轮，patchtest23f 全新上游克隆 4d41b03；patchtest23e 保留作第三轮参照）
+- 补丁从头到尾一次通过，打印到 `v1.0.23 patch OK`（v1.0.17 → v1.0.17b → v1.0.21 → v1.0.22 → v1.0.23 全链，含全部第四轮新步骤）。第四轮 v1.0.23 节为工作流文件第 1225–2487 行（1263 行；第三轮 1225–2189 行，965 行）。
+- 括号平衡（全链打到全新克隆上的前后对比）：ApiConfig 256/256 → 374/374（差 0，+118/+118；第三轮 349/349）；UserFragment 72/72 → 161/161（差 0，+89/+89；第三轮 157/157）；LivePlayActivity 368/367 → 401/400（差 1 不变，是上游原有 `"{name}"`/`"{date}"` 字符串花括号；第三轮 398/397）；HomeActivity 189/189 → 185/185（差 0；第三轮 187/187，第四轮 -2——ready 分支去掉了推断 cfgOk 的 try/catch）；RefreshEvent 3/3。真正检验是 CI 编译。
+- 接线核对（在打好补丁的克隆里逐项读过源码）：第三轮残留 `liveGeneration` / `getLiveGeneration` / `onLiveListLoaded(boolean` 在打好补丁的 Java 里 0 处（只剩两处头注释已同步改成新名）；`requestLiveList` 定义 1 处，调用 3 处（UserFragment ×2：ensureHomeLiveList + retryHomeLiveLoad force=true；LivePlayActivity ×1）；`loadProxyLives` 无直接 OkGo（只剩上游 EPG 一处），UserFragment 无内联 m3u 拉取（只剩豆瓣一处）；`injectFavGroup()` 两条 addAll 路径均有；`ensureHomeLiveList` 状态门（CONFIG_FAILED / LIVE_FAILED / LIVE_LOADING / CONFIG 未就绪均只显示不请求，快路径要求 `liveLoadedUrl == 当前目标 URL`）在位；`invalidateLiveLoadForConfigChange()` 在 initData 开头、`setConfigLoadOk(true/false)` 在 loadConfig success/error 回调里；`cancelLiveLoad` 在 UserFragment 与 LivePlayActivity 的 onDestroy 里（后者在 `super.onDestroy()` 之后、无条件）；`homeSafeLastChannel()` 定义 1 处、调用 2 处（内层 else + 外层 else）；`commitLiveList(arr)` 在 finishLiveLoad 里、`liveDataVersion++` 仅在提交成功后；workflow YAML 解析通过。`/tmp` 不用（512MB tmpfs 曾满），测试克隆在 `~/workspace/patchtest23f`，已清理。
+- 注意：本地检测只跑补丁脚本，不编译 Java、不跑真机。以下验收项必须真机过。
+
+### 待用户验收（build #23 发出后；按 ChatGPT 第三轮评审的 12 项验收清单改写，分本地已验 / 真机必验）
+**本地已验（补丁脚本 + 源码核对，不编译、不跑真机）：** ①失败自动重试死循环已断：LIVE_FAILED 只显示、不再请求（代码已验，断网长时不重复发请求要真机看）；②被取代的等待者拿 SUPERSEDED 终态（代码已验）；③配置刷新期间旧配置 m3u 响应不能提交（initData 开头 invalidate，代码已验）；④请求代际与数据版本已分离（bundle 带 liveDataVersion，代码已验）；⑤损坏/空白/部分无效 m3u 不破坏旧数据（commitLiveList 快照恢复，代码已验）；⑥配置成功状态来自 loadConfig 回调本身（代码已验）；⑦回调去重、onDestroy 清理、mHandler.post 内再判（代码已验）；⑧两条上次播放恢复入口共用 bounds-checked helper（代码已验）；⑨收藏分组两条 addAll 路径都注入（代码已验）。
+**真机必验：**
+1. 断网/弱网启动：首页显示“频道加载失败，请重试”后，不再自动重复请求（抓包/日志看请求只发一次）；点重试能重拉；有旧数据时刷新失败不清空旧数据、不白屏。
+2. 请求 A 被请求 B 替换（首页加载中进直播、或直播页历史里快速换源）：A 的等待者正常退出，不 toast、不 finish、不卡住；B 完成后续播正常。
+3. 刷新配置期间（手动刷新源）：旧配置的 m3u 响应回来不提交、不覆盖新配置的台单；新配置仍能正常发起加载、网格显示新配置的台。
+4. 旧频道保留时点台：点的是新配置加载后的台，不播旧配置的同名台；重名台在数据版本对不上时拒播（toast + finish），不静默误播。
+5. 损坏/空白/部分无效 m3u：旧数据保留、提示失败、可重试；不出现空网格、不白屏。
+6. 配置加载失败且用户放弃重试：首页显示“配置加载失败，点击重试”（不是“暂无可用频道”），点它重启并重新拉配置（同手动刷新源）；纯直播配置（无点播站）不被误判失败。
+7. 冷启动自动进直播（默认路径）：收藏分组出现；从收藏过的台点进去播对；直播页历史里换源后收藏分组还在。
+8. 360dp 手机：自动直播开关、刷新、旋转及异常网络测试都过；竖屏 2 列台名全称可见（2026-12-04 用户定字符标准：同一字号、不截断）、横屏 5 列、旋转不崩、不重复拉台单。
+9. 中国大陆无 VPN 环境：72 个频道正确展示、抽样播放正常；其余 v1.0.21/v1.0.22 的验收项不变（侧栏收藏、长按收藏、竖屏自适应、手动刷新源）。
+10. 构建与安装：GitHub Actions Java 编译与 APK 构建成功、APK 能装、真机跑起来（本地只验补丁脚本，编译是 CI 的事）。
+
+### 第四轮复审（2026-12-04 19:39，两家同回：有条件通过，不批准直接发版）
+
+Gemini（8 条路径模拟 + 4 条不变量全通过）：必修 ① loadConfig error() 非 "-1" 分支漏 setConfigLoadOk(false)——已核实属实，真 bug（对话框取消路径会读 stale 的 true 误判 READY）；② loadProxyLives() 覆盖回调前未取消旧回调（1 行修）；另 1 低优先级边界（(-1,-1) 未重置下标——已核实比说的更严重：selectChannelGroup(-1) 会调 isNeedInputPassword(-1) → get(-1) 直接崩溃，当前台单极难触发）。
+
+ChatGPT（中等推理）：4 项 P0——①配置请求本身无代号（属实：loadConfig 无重叠保护；单实例内串行成立，但旧实例晚到回调可写静态 configLoadOk；initData 无条件 invalidate 有冗余）②SUPERSEDED 可能让直播页永久 Loading（机制属实，实际可达性低）③延迟 Runnable 缺请求身份校验（属实）④(-1,-1) 仍进 selectChannelGroup（属实，即崩溃向量）；P1——force 语义（属实，joinFlight 分支没判 force）、通知顺序重入（属实，先发事件再通知等待者）、版本覆盖（属实：ApiConfig:865 无 type 配置直接调 loadLives，不 bump 版本；当前 type:0 配置潜伏）、浅复制 groupIndex（机制属实，实际无害：首页 Bundle 确实带 g.getGroupIndex()，但直播页按名匹配覆盖、收藏移位两边一致，不修）。两家都说：保留第四轮架构，修完 CI + 真机过即可发，不用再大审。
+
+### 第五轮修订范围（用户 2026-12-04 19:51 定一起做；补丁 + 本地检测，不提交/不构建/不交付；用户 19:54 定第五轮不再外发验证，直接建最终版 APP）
+
+P0：① error() 第一行写 setConfigLoadOk(false)，覆盖全部失败路径（Gemini #1）；② invalidate 只在真正发起 loadConfig 调用的位置执行，不在 initData 开头无条件执行；loadConfig 回调 success/error 开头先判 isFinishing()/isDestroyed()，销毁实例的回调直接返回（若仍有可达的重叠，补 configRequestGeneration）；③ 直播页维护局部加载序号：每次 loadProxyLives 递增，回调与 mHandler.post 的 Runnable 各自捕获当时的序号，不符则静默返回；SUPERSEDED 时若是被自己的新请求替代则静默返回，若是被外部请求顶掉则 finish() 回首页；赋新 liveLoadCallback 前先 cancelLiveLoad(旧)（Gemini #2 + ChatGPT P0-2/P0-3）；④ initLiveState() 在 livePlayerManager.init() 前做最终下标校验，无效则 Toast“暂无可播放频道”+ finish()（ChatGPT P0-4 / Gemini #3）。
+P1：⑤ joinFlight 分支加 !force 判断（ChatGPT P1-1）；⑥ finishLiveLoad 先通知已摘取的等待者，再发 TYPE_HOME_LIVE_CHANGED 事件（ChatGPT P1-2）；⑦ parseJson 直接调 loadLives 处（ApiConfig:865，无 type 配置路径）提交后在锁内 bump liveDataVersion（一行，ChatGPT P1-3）；⑧ 浅复制 groupIndex 已核实无害，不修（ChatGPT P1-4）。
+字符标准（2026-12-04 用户定）：首页网格频道名同一字号、不截断、全称可见；做法：竖屏改 2 列（保持 14sp 单行）。实现：homeGridSpanCount() 竖屏返回 2，横屏仍按屏宽算（/110 clamp 2–5，横屏/TV 5 列）；singleLine + ellipsis 仅作未来更长台名的兜底；验收：72 个台名在 360dp 竖屏 2 列格子里逐个核对，0 截断（最长 8.4 字宽 ≈ 118dp @14sp，格子内容宽约 168dp；320dp 小屏约 148dp，也放得下）。直播页左侧列表不用动（上游跑马灯，长名滚动显示全称，字体统一）。
+冻结：不推翻第四轮架构，不新增功能，不调其他已冻结 UI；修完直接 CI 构建 + 真机测试，不再全面评审。
+
+### 第五轮修订（2026-12-04 19:52–19:58，补丁段 1225–2688 行，1464 行；未提交/未构建/未交付）
+
+每项做法（均已实现，均在 v1.0.23 补丁段内）：
+1. **P0-1 error() 全路径失败标记（Gemini #1）**：`setConfigLoadOk(false)` 写到 loadConfig error() 第一行，"-1" 分支原有的那行留着（冗余无害）；另 error() 与 success() 开头各加 `if (isFinishing() || isDestroyed()) return;`，销毁实例的晚到回调不得写静态 configLoadOk、不得调 initData()。单实例内串行已有证明（唯一调用点 639 行 + dataInitOk 门），未加 configRequestGeneration。
+2. **P0-2 invalidate 移位（ChatGPT P0-1）**：`invalidateLiveLoadForConfigChange()` 从 initData() 开头移走，改到 loadConfig() 调用点之前立即执行；ready 分支与 loadJar 分支不经过该调用点，正确跳过。initData 开头不再有 invalidate 调用（全文件仅 1 处，紧贴 loadConfig 调用）。
+3. **P0-3 直播页局部加载序号（ChatGPT P0-2/P0-3 + Gemini #2）**：新增字段 `homeLiveUiGeneration`（每次 loadProxyLives 递增），回调与 mHandler.post 的 Runnable 各自捕获 `homeUiGen`；SUPERSEDED 时序号不符（被自己的新请求替代）静默返回，序号相符（被外部请求顶掉）则 finish() 回首页；赋新 liveLoadCallback 前先 `cancelLiveLoad(旧)`。
+4. **P0-4 最终下标校验（ChatGPT P0-4 / Gemini #3）**：initLiveState() 在 `livePlayerManager.init(mVideoView)` 之前统一校验两组下标（组下标须在列表内，台下标须在该组频道数内），无效则 Toast“暂无可播放频道”+ finish() + return。校验放在汇合点，不只修某一个分支。
+5. **P1-1 force 语义（ChatGPT P1-1）**：joinFlight 分支改成 `else if (!force && liveLoading && url.equals(liveLoadingUrl))`，force=true 的同 URL 在途请求改为顶掉旧请求。
+6. **P1-2 通知顺序（ChatGPT P1-2）**：finishLiveLoad 先通知已摘取的等待者（toNotify），再执行 `if (changed) postLiveChanged()`。homeLoadCallback 只读已提交的状态，顺序调换已核对安全。
+7. **P1-3 parseJson 版本覆盖（ChatGPT P1-3）**：ApiConfig:865 无 type 路径的 `loadLives(...)` 调用后紧跟一行 `synchronized (LIVE_LOAD_LOCK) { liveDataVersion++; }`（抛异常则跳过不 bump；版本定义不变，不加内容比较/哈希）。当前 type:0 配置下此路径潜伏不触发。
+8. **P1-4 浅复制 groupIndex：已复核，无害，不修**：打好补丁的克隆里复核——首页 Bundle 确实带 `g.getGroupIndex()`（UserFragment:429），直播页按名匹配赋 gi/ci 覆盖之（LivePlayActivity:2006），LiveChannelGroupAdapter:32 与 getFirstNoPasswordChannelGroup（:2285）读的都是直播页自己列表内的字段值，收藏移位两边一致；无名回退入口基本已死。结论不变：不加深复制。
+9. **字符标准（用户定，竖屏 2 列）**：homeGridSpanCount() 竖屏直接返回 2，横屏仍按屏宽算（/110 clamp 2–5，横屏/TV 5 列）；保持 14sp 单行，singleLine + ellipsis 仅作未来更长台名的兜底。旋转重算已确认：onConfigurationChanged → applyHomeGridSpanCount() 重建 LayoutManager 时调 homeGridSpanCount()。
+
+### 本地检测（2026-12-04 第五轮，patchtest23i 全新上游克隆 4d41b03，已清理；patchtest23e、patchtest23h 保留）
+- 补丁从头到尾一次通过，打印到 `v1.0.23 patch OK`（v1.0.17 → v1.0.17b → v1.0.21 → v1.0.22 → v1.0.23 全链，含全部第五轮新步骤：parseJson bump、invalidate 移位、error/success guard、局部加载序号、最终下标校验）。第五轮 v1.0.23 节为工作流文件第 1225–2688 行（1464 行；第四轮 1225–2487 行，1263 行）。
+- 括号平衡（打到全新克隆上的前后对比）：ApiConfig 374/374 → 375/375（差 0，+1/+1——parseJson bump 的 synchronized 块）；UserFragment 161/161 → 163/163（差 0，+2/+2——homeGridSpanCount 的 try/catch）；LivePlayActivity 401/400 → 404/403（差 1 不变，是上游原有 "{name}"/"{date}" 字符串花括号；+3/+3——SUPERSEDED if 块 + 最终校验两个 if 块）；HomeActivity 185/185（差 0——guard 均无花括号单行 if）；RefreshEvent 3/3。真正检验是 CI 编译。
+- 字符宽度实算（output/hk-mo-tw.m3u，72 台去重，CJK 1 em、ASCII/数字 0.55 em，14sp=14dp/em）：最长 8.4 em = 118dp（CCTV-12 社会与法、CCTV-16 奥林匹克、CCTV-17 农业农村、CCTV-5+ 体育赛事；其次浙江卫视国际频道 8.0 em）。360dp 竖屏 2 列格子内容宽 168dp，余量 50dp，截断 0 个；320dp 小屏内容宽 148dp，余量 30dp，截断 0 个。旧 3 列时 8 个名截断（格子内容宽约 108dp）。
+- 接线核对（在打好补丁的克隆里逐项读过源码）：error() 第一行 guard、第二行 setConfigLoadOk(false)（HomeActivity:671–674；loadJar 的 error/success 未动）；success() 第一行 guard（:653）；invalidate 全文件仅 1 处，紧贴 loadConfig 调用（:638–639），initData 开头已无；homeLiveUiGeneration 字段（:1866）+ 递增/捕获（:1888–1889）+ SUPERSEDED 分支（:1903）+ Runnable 判序号（:1928）+ 赋新回调前 cancel 旧回调（:1892，另 onDestroy :594）；最终校验两处 Toast + finish 在 livePlayerManager.init 之前（:2054–2064）；joinFlight 含 !force（ApiConfig:1419）；finishLiveLoad 先通知等待者再 postLiveChanged（ApiConfig:1509–1517）；parseJson loadLives 后有锁内 bump（ApiConfig:865–866）；homeGridSpanCount 竖屏返回 2（UserFragment:355）；第四轮残留 `liveGeneration` / `getLiveGeneration` / `onLiveListLoaded(boolean` / 旧 "initData() invalidates" 文案 0 处；injectFavGroup 两条 addAll 路径均有（LivePlayActivity:1858、1924）；loadProxyLives 无直接 OkGo（只剩上游 EPG 一处），UserFragment 无内联 m3u 拉取（只剩豆瓣一处）；YAML 解析通过。
+- 注意：本地检测只跑补丁脚本，不编译 Java、不跑真机。以下验收项必须真机过。
+
+### 待用户验收（build #23 发出后；本地已验 / 真机必验）
+**本地已验（补丁脚本 + 源码核对，不编译、不跑真机）：** ①error() 全路径写失败标记 + 销毁实例回调直接返回（代码已验）；②invalidate 只在 loadConfig 调用点（代码已验）；③直播页局部加载序号：SUPERSEDED 分流 + Runnable 判序号 + 赋新回调前取消旧回调（代码已验）；④最终下标校验在 livePlayerManager.init 之前（代码已验）；⑤force=true 顶掉同 URL 在途请求（代码已验）；⑥先通知等待者再发事件（代码已验）；⑦parseJson 直接调 loadLives 后锁内 bump 版本（代码已验）；⑧浅复制 groupIndex 复核无害不修（代码已验）；⑨竖屏 2 列下 72 台名 0 截断（实算已验，360dp 余量 50dp、320dp 余量 30dp）。
+**真机必验（沿用第四轮 10 项，新增字符标准与第五轮回归）：**
+1. 竖屏 2 列下 72 台名全称可见，逐屏核对（重点 8 个最长名：CCTV-12 社会与法、CCTV-16 奥林匹克、CCTV-17 农业农村、CCTV-5+ 体育赛事、浙江卫视国际频道、湖南卫视国际频道、CCTV-4 中文国际、CCTV-7 国防军事）；旋转到横屏变 5 列、再转回竖屏变 2 列，不崩、不重复拉台单。
+2. 断网/弱网启动：首页显示“频道加载失败，请重试”后，不再自动重复请求（抓包/日志看请求只发一次）；点重试能重拉；有旧数据时刷新失败不清空旧数据、不白屏。
+3. 先成功加载一次配置 → 断网手动刷新源失败 → 点对话框取消：首页显示“配置加载失败，点击重试”（不是 READY 误判），点它重启并重新拉配置。
+4. 请求 A 被请求 B 替换（首页加载中进直播、或直播页历史里快速换源）：A 的等待者正常退出，不 toast、不 finish、不卡住；B 完成后续播正常；直播页被配置刷新顶掉时应回首页、不一直转圈。
+5. 刷新配置期间（手动刷新源）：旧配置的 m3u 响应回来不提交、不覆盖新配置的台单；新配置仍能正常发起加载、网格显示新配置的台。
+6. 旧频道保留时点台：点的是新配置加载后的台，不播旧配置的同名台；重名台在数据版本对不上时拒播（toast + finish），不静默误播。
+7. 损坏/空白/部分无效 m3u：旧数据保留、提示失败、可重试；不出现空网格、不白屏。
+8. 配置加载失败且用户放弃重试：首页显示“配置加载失败，点击重试”（不是“暂无可用频道”），点它重启并重新拉配置（同手动刷新源）；纯直播配置（无点播站）不被误判失败。
+9. 冷启动自动进直播（默认路径）：收藏分组出现；从收藏过的台点进去播对；直播页历史里换源后收藏分组还在。
+10. 中国大陆无 VPN 环境：72 个频道正确展示、抽样播放正常；其余 v1.0.21/v1.0.22 的验收项不变（侧栏收藏、长按收藏、竖屏自适应、手动刷新源）。
+11. 构建与安装：GitHub Actions Java 编译与 APK 构建成功、APK 能装、真机跑起来（本地只验补丁脚本，编译是 CI 的事）。
