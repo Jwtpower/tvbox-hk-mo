@@ -53,16 +53,15 @@ jobs:
         run: |
           python3 << 'PY'
           import pathlib, re
-          cfg_url = "https://cdn.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/tvbox-config.json"
-          # NOTE (2026-12-03): v1.0.12 baked raw.githubusercontent.com - the app
-          # showed "源地址为空" in China (GitHub raw blocked). v1.0.13 baked the
-          # Cloudflare Worker - the user's screenshot then showed DNS resolving
-          # but TCP connect to 162.125.2.5:443 timing out after 10000ms, i.e.
-          # workers.dev is blocked too. jsDelivr (cdn.jsdelivr.net) serves the
-          # same public repo files and is reachable/fast from China. Caveat:
-          # jsDelivr caches @main files, so playlist updates can lag a few
-          # hours behind the repo (purge: https://purge.jsdelivr.net/gh/
-          # Jwtpower/tvbox-hk-mo@main/<path>).
+          cfg_url = "https://tvbox-hkmo-live.jefferywutao.workers.dev/tvbox-config.json"
+          # NOTE (2026-12-04): baked-in config is now the Cloudflare Worker
+          # (custom domain tv.jpower.cc.cd works on the user's phone; the
+          # Worker serves config + playlists with no cache lag). jsDelivr /
+          # fastly / gcore / raw remain as automatic fallbacks (see
+          # CONFIG_MIRRORS below). Previously (v1.0.12-1.0.15) the baked-in
+          # URL was jsDelivr, which works on Telecom/WiFi but has a 12h
+          # @main cache lag (needs a purge after every playlist change) and
+          # is dead on China Mobile data.
           p = pathlib.Path("app/src/main/res/values/strings.xml")
           t = p.read_text()
           t = t.replace('<string name="app_name">TVBox OS</string>', '<string name="app_name">HK-BOX</string>')
@@ -225,15 +224,17 @@ jobs:
               // If one host is unreachable from China, the next one is tried automatically,
               // so a host change no longer needs a new release.
               // Each entry: {config URL, prefix for the playlist URLs served from that host}
+              // Order (v1.0.16): Worker first (baked-in primary, no cache lag),
+              // then jsDelivr / fastly / gcore / raw as fallbacks.
               private static final String[][] CONFIG_MIRRORS = {
+                      {"https://tvbox-hkmo-live.jefferywutao.workers.dev/tvbox-config.json", "https://tvbox-hkmo-live.jefferywutao.workers.dev/"},
                       {"https://cdn.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/tvbox-config.json", "https://cdn.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/"},
                       {"https://fastly.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/tvbox-config.json", "https://fastly.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/"},
                       {"https://gcore.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/tvbox-config.json", "https://gcore.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/"},
-                      {"https://tvbox-hkmo-live.jefferywutao.workers.dev/tvbox-config.json", "https://tvbox-hkmo-live.jefferywutao.workers.dev/"},
                       {"https://raw.githubusercontent.com/Jwtpower/tvbox-hk-mo/main/tvbox-config.json", "https://raw.githubusercontent.com/Jwtpower/tvbox-hk-mo/main/"}
               };
-              // Prefix the playlist URLs in the config file currently use (matches the
-              // jsDelivr primary address).
+              // Prefix the playlist URLs use in the config file (the repo's
+              // tvbox-config.json points lives at jsDelivr addresses).
               private static final String LIVES_PREFIX = "https://cdn.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/";
               // Which mirror is being tried (reset on every loadConfig call).
               private int configMirrorIndex = 0;
@@ -362,6 +363,71 @@ jobs:
           t = t[:start] + new_span + t[end:]
           p.write_text(t)
           print("ApiConfig patched")
+          # ---- v1.0.16: restart always refreshes live sources ----
+          # Root causes of "app shows no update" (2026-12-04):
+          # (1) ApiConfig.parseJson only reads lives[0] AND a stored
+          #     HawkConfig.LIVE_URL overrides the config's URL whenever it is
+          #     set, so a stale stored URL keeps serving an old playlist
+          #     forever, no matter what the config says. Fix: always use the
+          #     config's URL and update the stored value to it.
+          # (2) HomeActivity.reHome()/reloadHome() restart Home with
+          #     useCache=true, so the config is read from the on-disk cache
+          #     instead of the network. Fix: useCache=false on those paths,
+          #     so every (re)start re-fetches the config (and then the m3u)
+          #     from the network. (Network failure still falls back to the
+          #     disk cache inside loadConfig, so offline use is unaffected.)
+          # (3) The config now has a SINGLE live (the combined hk-mo-tw.m3u):
+          #     parseJson only ever reads lives[0], so a second live group
+          #     (Taiwan) was never loaded. The combined file carries all
+          #     channels with their group-title (香港/台湾), which the player
+          #     splits into groups.
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          # (1a) proxy:// branch: stale stored URL override
+          old_proxy = """                        // takagen99: Capture Live URL into Config
+                                  System.out.println("Live URL :" + extUrlFix);
+                                  putLiveHistory(extUrlFix);
+                                  // Overwrite with Live URL from Settings
+                                  if (StringUtils.isBlank(liveURL)) {
+                                      Hawk.put(HawkConfig.LIVE_URL, extUrlFix);
+                                  } else {
+                                      extUrlFix = liveURL;
+                                  }"""
+          new_proxy = """                        // HK-BOX v1.0.16: always use the config's live URL and
+                                  // update the stored value; a stale stored URL must
+                                  // never override the config (restart = refresh).
+                                  System.out.println("Live URL :" + extUrlFix);
+                                  putLiveHistory(extUrlFix);
+                                  Hawk.put(HawkConfig.LIVE_URL, extUrlFix);"""
+          assert t.count(old_proxy) == 1, "ApiConfig proxy LIVE_URL anchor count != 1"
+          t = t.replace(old_proxy, new_proxy, 1)
+          # (1b) type-0 branch: same stale stored URL override
+          old_type0 = """                                // takagen99: Capture Live URL into Settings
+                                          System.out.println("Live URL :" + url);
+                                          putLiveHistory(url);
+                                          // Overwrite with Live URL from Settings
+                                          if (StringUtils.isBlank(liveURL)) {
+                                              Hawk.put(HawkConfig.LIVE_URL, url);
+                                          } else {
+                                              url = liveURL;
+                                          }"""
+          new_type0 = """                                // HK-BOX v1.0.16: always use the config's live URL and
+                                          // update the stored value; a stale stored URL must
+                                          // never override the config (restart = refresh).
+                                          System.out.println("Live URL :" + url);
+                                          putLiveHistory(url);
+                                          Hawk.put(HawkConfig.LIVE_URL, url);"""
+          assert t.count(old_type0) == 1, "ApiConfig type-0 LIVE_URL anchor count != 1"
+          t = t.replace(old_type0, new_type0, 1)
+          p.write_text(t)
+          print("ApiConfig LIVE_URL patched")
+          # (2) HomeActivity: reHome / reloadHome must not use the disk cache
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = p.read_text()
+          assert t.count('bundle.putBoolean("useCache", true);') == 2, "HomeActivity useCache anchor count != 2"
+          t = t.replace('bundle.putBoolean("useCache", true);', 'bundle.putBoolean("useCache", false);')
+          p.write_text(t)
+          print("HomeActivity useCache patched")
           print("patched OK")
           PY
           grep -n "app_name\|app_source" app/src/main/res/values/strings.xml | head -3
@@ -444,8 +510,8 @@ jobs:
             HK-BOX — 港澳台直播，开箱即用，无需登录、无需导入配置。
             手机 + 电视通用：同一安装包，手机可竖屏浏览、横屏观看，电视遥控器操作。
             arm64 适用大多数新手机/电视盒子；armv7 适用老手机/老盒子。
-            Built-in config: https://cdn.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/tvbox-config.json (jsDelivr; GitHub raw and workers.dev are both unreachable from China)
-            Channels: HK/MO (18 verified) + Taiwan TVBS-Asia (verified). 63 more Taiwan sources held in tw-unverified.m3u pending verification.
+            Built-in config: https://tvbox-hkmo-live.jefferywutao.workers.dev/tvbox-config.json (Cloudflare Worker; jsDelivr / fastly / gcore / raw are automatic fallbacks)
+            Channels: 36 (21 HK/MO incl. Phoenix Chinese + InfoNews, 15 Taiwan incl. TVBS/SET/ETTV/CTV news via YouTube relay). Restart the app to refresh sources — v1.0.16 always re-fetches config + playlists on restart.
             Release build, fixed signing key — installs over previous HK-BOX releases (v1.0.9 and earlier were debug-signed and must be uninstalled once before this version).
           files: |
             TVBoxOS/HK-BOX-arm64.apk
