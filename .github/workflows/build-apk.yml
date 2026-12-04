@@ -1221,6 +1221,1471 @@ jobs:
           write(p, t)
           print("orientation: HomeActivity + LivePlayActivity + PlayActivity -> sensor (adaptive)")
           print("v1.0.22 patch OK")
+
+          # ================= v1.0.23: home channel-group grid (match confirmed mockup) =================
+          # User 2026-12-04: home page must match the confirmed mockup — channel groups with a grid, tap to play.
+          # v1.0.22 left the home main area empty (only 直播/设置 shortcuts).
+          # REVISED 2026-12-04 18:24 per Gemini + ChatGPT round-1 review (both: design OK, first patch NOT shippable)
+          # and user approval to fix ALL P0 + P1. Round-1 fixes (kept, frozen): event-driven refresh,
+          # adaptive columns (width/110, clamp 2..5), no silent fallback on name mismatch (toast + finish),
+          # status prompts, tab-row hardening, fixed display order from a copy, programmatic item styling,
+          # FastClickCheckUtil debounce.
+          # REVISED AGAIN 2026-12-04 18:40 (round 2): the placeholder-group discovery — for HMTV config
+          # format (lives[0] is an m3u URL, FongMi type 0), ApiConfig.parseJson does NOT call loadLives();
+          # it only stores the URL and adds ONE placeholder group whose name is the local proxy URL.
+          # The real m3u is downloaded + parsed ONLY inside LivePlayActivity.loadProxyLives(), so
+          # dataInitOk does NOT mean the live list is ready. Round-2 fix: HomeActivity posts a
+          # RefreshEvent when initData() reaches its ready branch; UserFragment subscribes and, when
+          # the list is only the placeholder, fetches + parses the m3u itself (same decode +
+          # TxtSubscribe + loadLives as loadProxyLives) and then refreshes the grid.
+          # REVISED AGAIN 2026-12-04 (round 3) per Gemini + ChatGPT round-2 review (both: direction
+          # correct, do NOT ship yet — fix 3 areas, everything else FROZEN). What changed in round 3:
+          # - Fix 1 (P0) one shared live-list loader in ApiConfig (LiveLoadCallback + requestLiveList):
+          #   home and LivePlayActivity.loadProxyLives() now use the SAME entry. Single-flight (a
+          #   second caller for the same URL joins instead of firing a second request), generation
+          #   (a config/source switch bumps liveRequestGeneration; stale callbacks are discarded before
+          #   touching the shared list), validate-before-commit (m3u is parsed into temp objects and
+          #   only committed via loadLives() after validation: HTTP ok, non-empty body, parse without
+          #   exception, at least one valid channel, every group has a non-empty name; a failed or
+          #   invalid load never clears the last good list), commit on the main thread under one lock.
+          #   The loader respects the EFFECTIVE live source (callers still decode the proxy URL from
+          #   the placeholder group, so a Hawk LIVE_URL override is honored; nothing is hardcoded).
+          # - Fix 2 (P1) queryable state: config/live state lives in ApiConfig (CONFIG_STATE_*
+          #   LIVE_STATE_*), set by HomeActivity.initData() ready branch. The event
+          #   TYPE_HOME_CONFIG_FINISHED (19, renamed from TYPE_HOME_LIVE_READY — it fires when config
+          #   init finishes, not when channels are ready) only NOTIFIES; UserFragment init() and
+          #   onFragmentResume() actively read the state and act on it, so a lost event (fragment not
+          #   registered yet) can no longer leave the grid stuck. A second event TYPE_HOME_LIVE_CHANGED
+          #   (20) notifies live-list changes (loader completion, refuse-to-play nudge from the live page).
+          #   No LiveData/RxJava/Kotlin Flow; EventBus + shared state is enough.
+          # - Fix 3 (P1) whitelist -> priority sort: HOME_GROUP_ORDER matches go first, then ANY other
+          #   real group is appended in original order (no data loss on a playlist rename/new group).
+          #   A group counts as real only if its name is not the proxy placeholder and it has >=1
+          #   valid channel (channel with >=1 non-empty play URL). Display list is still built from
+          #   a COPY; taps pass the real group object identity, never the display position.
+          # - Fix 4 (P1) status prompts distinguish failure kinds: has old data + update failed ->
+          #   "频道更新失败，当前显示上次加载的频道。点击重试。"; config load failed (or user gave up)
+          #   -> "配置加载失败，点击重试" (tap restarts HomeActivity without cache, same as 手动刷新源);
+          #   first-load failure stays "频道加载失败，请重试" (tap force-retries the live load, even
+          #   when old data is shown). Loading stays "正在加载频道…", loaded-but-empty "暂无可用频道".
+          # - Fix 5 (P1) duplicate-name safety: the tap bundle now carries liveDataVersion (round 4:
+          #   bumped only when loadLives actually commits, NOT at request start); the live
+          #   page only trusts channelIndex disambiguation when the tapped data version still matches
+          #   the current one, otherwise it refuses to play. After refuse-to-play it posts
+          #   TYPE_HOME_LIVE_CHANGED so home refreshes instead of re-offering a stale channel.
+          #   JavaUtil.findLiveLastChannel() result is bounds-checked in the legacy no-name path.
+          #   Note: no duplicate channel names exist within a group in the current playlist —
+          #   TxtSubscribe.parse merges same-name lines into one LiveChannelItem with several URLs —
+          #   so the duplicate branch is defensive only (verified against hk-mo-tw.m3u).
+          # - Fix 6 (small) callback leak hardening: loader callbacks guard isAdded() &&
+          #   getActivity() != null && !getActivity().isFinishing() before touching UI; the loader
+          #   owns the data, so a destroyed fragment never touches the Adapter and a new fragment
+          #   reads the shared list and renders. Grid taps also get a fragment-level 500ms guard
+          #   (FastClickCheckUtil only guards the SAME item view; two different items tapped within
+          #   500ms could still launch two LivePlayActivity instances).
+          # REVISED AGAIN 2026-12-04 (round 4) per Gemini + ChatGPT round-3 review (both: conditional
+          # pass, do NOT ship yet — fix the shared loader's request lifecycle only, nothing else).
+          # What changed in round 4 (strictly the loader + its state machine; no new features,
+          # no frozen-UI changes, no v1.0.22-review fixes):
+          # - P0-1 failed-load auto-retry loop: ensureHomeLiveList() now obeys the state machine —
+          #   LIVE_FAILED shows the failure and never re-requests (a FAILED post used to re-enter
+          #   it and fire a new request, looping forever while the m3u stayed unreachable).
+          #   Only an explicit user retry (force=true) may go FAILED -> LOADING. Waiter
+          #   registration is deduped (contains-check) so the LOADING post cannot re-register
+          #   the same callback.
+          # - P0-2 superseded waiters: a new request with a different URL (or force) no longer
+          #   silently drops the old waiters — they are notified SUPERSEDED (new LiveLoadResult
+          #   enum: SUCCESS / FAILED / SUPERSEDED) outside the lock. SUPERSEDED is not an error:
+          #   home re-reads shared state; the live page returns silently (the superseding
+          #   request's callback owns the UI).
+          # - P0-3 config-change invalidation: HomeActivity.initData() starts with
+          #   invalidateLiveLoadForConfigChange() — bumps the request generation, terminates old
+          #   waiters with SUPERSEDED, resets configState to LOADING and live tracking to IDLE.
+          #   ensureHomeLiveList()'s fast path now also requires liveLoadedUrl == the current
+          #   target URL (decoded from the placeholder): "has old data" is not "current source
+          #   loaded". Old data stays visible; it is never presented as the new config's data.
+          # - P0-4 request vs data version split: liveRequestGeneration (bumped on a new request
+          #   and on config invalidation; rejects stale network responses) vs liveDataVersion
+          #   (bumped ONLY when loadLives successfully commits). The tap bundle carries
+          #   liveDataVersion; the live page's duplicate-name disambiguation compares against it.
+          # - P0-5 name-match uses list indices gi/ci (not g.getGroupIndex()/it.getChannelIndex());
+          #   and the injectFavGroup() call round 3 dropped from loadProxyLives() is restored —
+          #   without it the 收藏 group never appeared on the cold-start auto-enter path or on
+          #   history-source switch (a real round-3 regression neither reviewer caught).
+          # - P0-6 config outcome from the callback: the ready branch no longer infers cfgOk from
+          #   getSourceBeanList() — parseJson never clears it, so a failed reload reads stale
+          #   sites and misjudges FAILED as READY, and a pure-live config (no VOD sites) would be
+          #   misjudged FAILED. loadConfig success() records true, error() records false
+          #   (setConfigLoadOk); the ready branch reads the recorded outcome.
+          # - P1-1 loadLives destructive commit: finishLiveLoad snapshots the old list before
+          #   loadLives() (which clears first, then parses) and restores it on any throw.
+          # - P1-2 callback lifecycle: cancelLiveLoad(cb) removes a waiter; UserFragment.onDestroy()
+          #   and LivePlayActivity.onDestroy() call it; the mHandler.post Runnable in loadProxyLives
+          #   re-checks isFinishing() || isDestroyed().
+          # - P1-3 last-channel restore unified: homeSafeLastChannel() (bounds-checked, falls back
+          #   to (0,0) only when the list is non-empty AND the first group has a channel) is used
+          #   by BOTH the inner else and the outer else of initLiveState(). The Pair itself is
+          #   never null (Kotlin non-null return) — no null-Pair check was added.
+          # - P1-4 reentrancy: finishLiveLoad commits list + liveState + data version + waiter list
+          #   in ONE synchronized block, then posts the state event and notifies waiters outside
+          #   the lock, after the state is fully committed.
+          # Verified in source, NOT changed: rotation configChanges is declared for HomeActivity
+          # (screenSize|smallestScreenSize|screenLayout|orientation) so rotation does not recreate
+          # it; the sequential fast path (LivePlayActivity reuses the list once the placeholder is
+          # replaced) is preserved; 72 channels vs 100 playlist lines (TxtSubscribe merges same-name
+          # lines); the v1.0.22 收藏 group is injected only into LivePlayActivity own list, so home
+          # never shows a fifth 收藏 tab.
+          # Reuses existing views/IDs only (tvHotListForGrid, tvHotListForLine, item_source_tag); no new R.id.
+          # REVISED AGAIN 2026-12-04 (round 5) per Gemini + ChatGPT round-4 review (both: conditional
+          # pass, do NOT ship yet — close the remaining loader/state-machine gaps, then CI + real-device
+          # test; NO further full review — user 2026-12-04 decided round 5 is not sent out for review,
+          # build the final app directly after self-check). What changed in round 5:
+          # - P0-1 loadConfig error() now writes setConfigLoadOk(false) as its FIRST line, covering
+          #   all failure paths (the "-1" branch already did; the dialog branch did not — a cancelled
+          #   retry after an earlier success read stale true and misjudged FAILED as READY).
+          # - P0-2 invalidateLiveLoadForConfigChange() moved from initData() entry to immediately
+          #   before the loadConfig() call (the post-success recursive re-entry of initData() used
+          #   to invalidate a load that had just finished); loadConfig success()/error() return
+          #   early when the activity is finishing/destroyed, so a late callback from a restarted
+          #   instance cannot write the static configLoadOk or re-enter initData(). Single call
+          #   site + dataInitOk gate proves serial within one instance; no config generation added.
+          # - P0-3 LivePlayActivity keeps a local load generation (homeLiveUiGeneration, bumped per
+          #   loadProxyLives call): the callback and the delayed Runnable capture it and ignore
+          #   stale results; SUPERSEDED from my own newer request returns silently, SUPERSEDED
+          #   from an external request finishes back to home (nobody else will complete the load);
+          #   the old liveLoadCallback is cancelled before a new one is assigned.
+          # - P0-4 initLiveState() does a final index check before livePlayerManager.init(): an
+          #   invalid group/channel index toasts "暂无可播放频道" and finishes instead of reaching
+          #   selectChannelGroup(-1), which would crash in isNeedInputPassword (get(-1)).
+          # - P1-1 joinFlight now requires !force, so force=true supersedes a same-URL in-flight
+          #   request instead of joining it. P1-2 finishLiveLoad notifies the detached waiters
+          #   FIRST, then posts TYPE_HOME_LIVE_CHANGED (EventBus dispatches synchronously, so
+          #   posting first let a subscriber start a new request before old waiters were told).
+          #   P1-3 parseJson's no-"type" path calls loadLives() directly; it now bumps
+          #   liveDataVersion under the loader lock (dormant for our type:0 config, but a real
+          #   writer). P1-4 shallow-copy groupIndex verified harmless in source — no deep copy.
+          # - 字符标准 (user 2026-12-04): home-grid channel names, one uniform size, never truncated,
+          #   full name always visible. Portrait is now 2 columns (14sp single line kept); landscape
+          #   still scales by width (/110, clamp 2..5). Longest name is 8.4 em, about 118dp at 14sp;
+          #   a 2-column portrait cell is about 168dp of content (360dp screen), about 148dp on a
+          #   320dp screen. Rotation re-evaluates via onConfigurationChanged -> applyHomeGridSpanCount.
+
+          # 0. RefreshEvent.java: rename the config-finished event (it fires when config init
+          #    finishes, not when channels are ready) and add a live-list-changed event.
+          #    19 is unused (18 is used twice upstream, 99 is TYPE_PUSH_VOD); 20 is free.
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/event/RefreshEvent.java")
+          t = read(p)
+          anchor = "    public static final int TYPE_REFRESH_NOTIFY = 17;"
+          assert t.count(anchor) == 1, "RefreshEvent TYPE_REFRESH_NOTIFY anchor not found"
+          t = t.replace(anchor, anchor + "\n    public static final int TYPE_HOME_CONFIG_FINISHED = 19;\n    public static final int TYPE_HOME_LIVE_CHANGED = 20;")
+          write(p, t)
+          print("RefreshEvent: TYPE_HOME_CONFIG_FINISHED + TYPE_HOME_LIVE_CHANGED added")
+
+          # 1. ApiConfig.java: shared live-list loader + queryable config/live state.
+          #    One entry for every m3u fetch (home grid + LivePlayActivity.loadProxyLives +
+          #    history source switch). Inserted after getChannelGroupList().
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = read(p)
+          anchor = "\n".join([
+              "    public List<LiveChannelGroup> getChannelGroupList() {",
+              "        return liveChannelGroupList;",
+              "    }",
+          ])
+          assert t.count(anchor) == 1, "ApiConfig getChannelGroupList anchor not found"
+          loader = "\n".join([
+              '    // HMTV v1.0.23 round 3: shared live-list loader + queryable config/live state.',
+              '    // Single entry for every m3u fetch (home grid + LivePlayActivity.loadProxyLives +',
+              '    // history source switch): single-flight, generation, validate-before-commit.',
+              '    // Callers pass the DECODED m3u URL; decode errors stay in the caller.',
+              '    // HMTV v1.0.23 round 4: every registered waiter gets a definite terminal',
+              '    // result. SUPERSEDED means a newer request (or a config change) took over;',
+              '    // it is NOT an error — the caller re-reads shared state instead of failing.',
+              '    public enum LiveLoadResult { SUCCESS, FAILED, SUPERSEDED }',
+              '    public interface LiveLoadCallback {',
+              '        void onLiveListLoaded(LiveLoadResult result);',
+              '    }',
+              '    public static final int LIVE_STATE_IDLE = 0;',
+              '    public static final int LIVE_STATE_LOADING = 1;',
+              '    public static final int LIVE_STATE_READY = 2;',
+              '    public static final int LIVE_STATE_FAILED = 3;',
+              '    public static final int CONFIG_STATE_LOADING = 0;',
+              '    public static final int CONFIG_STATE_READY = 1;',
+              '    public static final int CONFIG_STATE_FAILED = 2;',
+              '    private static final Object LIVE_LOAD_LOCK = new Object();',
+              '    private static int liveState = LIVE_STATE_IDLE;',
+              '    private static int configState = CONFIG_STATE_LOADING;',
+              '    private static int liveRequestGeneration = 0;',
+              '    private static int liveDataVersion = 0;',
+              '    private static boolean configLoadOk = false;',
+              '    private static boolean liveLoading = false;',
+              '    private static String liveLoadingUrl = null;',
+              '    private static String liveLoadedUrl = null;',
+              '    private static String liveRequestedUrl = null;',
+              '    private static final java.util.List<LiveLoadCallback> liveWaiters = new java.util.ArrayList<>();',
+              '    public static int getLiveState() {',
+              '        synchronized (LIVE_LOAD_LOCK) {',
+              '            return liveState;',
+              '        }',
+              '    }',
+              '    public static int getConfigState() {',
+              '        synchronized (LIVE_LOAD_LOCK) {',
+              '            return configState;',
+              '        }',
+              '    }',
+              '    public static void setConfigState(int s) {',
+              '        synchronized (LIVE_LOAD_LOCK) {',
+              '            configState = s;',
+              '        }',
+              '    }',
+              '    public static int getLiveRequestGeneration() {',
+              '        synchronized (LIVE_LOAD_LOCK) {',
+              '            return liveRequestGeneration;',
+              '        }',
+              '    }',
+              '    public static int getLiveDataVersion() {',
+              '        synchronized (LIVE_LOAD_LOCK) {',
+              '            return liveDataVersion;',
+              '        }',
+              '    }',
+              '    public static boolean getConfigLoadOk() {',
+              '        synchronized (LIVE_LOAD_LOCK) {',
+              '            return configLoadOk;',
+              '        }',
+              '    }',
+              '    public static void setConfigLoadOk(boolean ok) {',
+              '        synchronized (LIVE_LOAD_LOCK) {',
+              '            configLoadOk = ok;',
+              '        }',
+              '    }',
+              '    public static String getLiveLoadedUrl() {',
+              '        synchronized (LIVE_LOAD_LOCK) {',
+              '            return liveLoadedUrl;',
+              '        }',
+              '    }',
+              '    public static String getLiveRequestedUrl() {',
+              '        synchronized (LIVE_LOAD_LOCK) {',
+              '            return liveRequestedUrl;',
+              '        }',
+              '    }',
+              '    public static void noteLiveLoadFailed() {',
+              '        setLiveState(LIVE_STATE_FAILED);',
+              '    }',
+              '    private static void setLiveState(int s) {',
+              '        boolean changed;',
+              '        synchronized (LIVE_LOAD_LOCK) {',
+              '            changed = (liveState != s);',
+              '            liveState = s;',
+              '        }',
+              '        if (changed) postLiveChanged();',
+              '    }',
+              '    // HMTV v1.0.23 round 4: posts TYPE_HOME_LIVE_CHANGED. Split out so',
+              '    // finishLiveLoad can commit state + waiters atomically under one lock and',
+              '    // post only after the lock is released (P1-4).',
+              '    private static void postLiveChanged() {',
+              '        org.greenrobot.eventbus.EventBus.getDefault().post(new com.github.tvbox.osc.event.RefreshEvent(com.github.tvbox.osc.event.RefreshEvent.TYPE_HOME_LIVE_CHANGED));',
+              '    }',
+              '    // HMTV v1.0.23 round 4: a config (re)load starts — an in-flight live request,',
+              '    // if any, belongs to the OLD config and must never commit. Bump the request',
+              '    // generation so its completion is discarded, terminate its waiters with',
+              '    // SUPERSEDED, and reset config/live tracking. The shared channel list is NOT',
+              '    // cleared here: old channels stay visible until the new config parses.',
+              '    public static void invalidateLiveLoadForConfigChange() {',
+              '        java.util.List<LiveLoadCallback> old = null;',
+              '        synchronized (LIVE_LOAD_LOCK) {',
+              '            liveRequestGeneration++;',
+              '            liveLoading = false;',
+              '            liveLoadingUrl = null;',
+              '            liveRequestedUrl = null;',
+              '            liveState = LIVE_STATE_IDLE;',
+              '            configState = CONFIG_STATE_LOADING;',
+              '            old = new java.util.ArrayList<>(liveWaiters);',
+              '            liveWaiters.clear();',
+              '        }',
+              '        if (old != null) {',
+              '            for (LiveLoadCallback c : old) {',
+              '                try { c.onLiveListLoaded(LiveLoadResult.SUPERSEDED); } catch (Throwable th) { th.printStackTrace(); }',
+              '            }',
+              '        }',
+              '    }',
+              '    // HMTV v1.0.23 round 4: drop one waiter (Fragment/Activity going away).',
+              '    public static void cancelLiveLoad(LiveLoadCallback cb) {',
+              '        if (cb == null) return;',
+              '        synchronized (LIVE_LOAD_LOCK) {',
+              '            liveWaiters.remove(cb);',
+              '        }',
+              '    }',
+              '    // HMTV v1.0.23 round 4: loadLives() clears the shared list FIRST and parses',
+              '    // after, so a malformed channel can destroy the last good list. Snapshot',
+              '    // first; on any throw, restore the snapshot and report failure.',
+              '    private static boolean commitLiveList(com.google.gson.JsonArray arr) {',
+              '        java.util.List<com.github.tvbox.osc.bean.LiveChannelGroup> old = new java.util.ArrayList<>(com.github.tvbox.osc.api.ApiConfig.get().getChannelGroupList());',
+              '        try {',
+              '            com.github.tvbox.osc.api.ApiConfig.get().loadLives(arr);',
+              '            return true;',
+              '        } catch (Throwable th) {',
+              '            th.printStackTrace();',
+              '            try {',
+              '                java.util.List<com.github.tvbox.osc.bean.LiveChannelGroup> cur = com.github.tvbox.osc.api.ApiConfig.get().getChannelGroupList();',
+              '                cur.clear();',
+              '                cur.addAll(old);',
+              '            } catch (Throwable th2) {',
+              '                th2.printStackTrace();',
+              '            }',
+              '            return false;',
+              '        }',
+              '    }',
+              '    public static boolean isValidLiveChannel(com.github.tvbox.osc.bean.LiveChannelItem it) {',
+              '        if (it == null || it.getChannelName() == null || it.getChannelName().trim().isEmpty()) return false;',
+              '        java.util.List<String> urls = it.getChannelUrls();',
+              '        if (urls == null) return false;',
+              '        for (String u : urls) {',
+              '            if (u != null && !u.trim().isEmpty()) return true;',
+              '        }',
+              '        return false;',
+              '    }',
+              '    public static boolean isRealLiveGroup(com.github.tvbox.osc.bean.LiveChannelGroup g) {',
+              '        if (g == null || g.getGroupName() == null) return false;',
+              '        String name = g.getGroupName().trim();',
+              '        if (name.isEmpty() || name.startsWith("http://127.0.0.1")) return false;',
+              '        java.util.List<com.github.tvbox.osc.bean.LiveChannelItem> channels = g.getLiveChannels();',
+              '        if (channels == null) return false;',
+              '        for (com.github.tvbox.osc.bean.LiveChannelItem it : channels) {',
+              '            if (isValidLiveChannel(it)) return true;',
+              '        }',
+              '        return false;',
+              '    }',
+              '    public static boolean hasRealLiveList() {',
+              '        java.util.List<com.github.tvbox.osc.bean.LiveChannelGroup> groups = com.github.tvbox.osc.api.ApiConfig.get().getChannelGroupList();',
+              '        if (groups == null) return false;',
+              '        for (com.github.tvbox.osc.bean.LiveChannelGroup g : groups) {',
+              '            if (isRealLiveGroup(g)) return true;',
+              '        }',
+              '        return false;',
+              '    }',
+          ])
+          t = t.replace(anchor, anchor + "\n" + loader)
+          write(p, t)
+          print("ApiConfig: shared live-list loader state + helpers added")
+
+          # 1b. ApiConfig.java: loader validation + request + commit (appended to the loader block).
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = read(p)
+          anchor = "\n".join([
+              "    public static boolean hasRealLiveList() {",
+              "        java.util.List<com.github.tvbox.osc.bean.LiveChannelGroup> groups = com.github.tvbox.osc.api.ApiConfig.get().getChannelGroupList();",
+              "        if (groups == null) return false;",
+              "        for (com.github.tvbox.osc.bean.LiveChannelGroup g : groups) {",
+              "            if (isRealLiveGroup(g)) return true;",
+              "        }",
+              "        return false;",
+              "    }",
+          ])
+          assert t.count(anchor) == 1, "ApiConfig hasRealLiveList anchor not found"
+          loader2 = "\n".join([
+              '    private static boolean isValidLiveJson(com.google.gson.JsonArray arr) {',
+              '        if (arr == null || arr.size() == 0) return false;',
+              '        try {',
+              '            int validChannels = 0;',
+              '            for (com.google.gson.JsonElement ge : arr) {',
+              '                if (ge == null || !ge.isJsonObject()) return false;',
+              '                com.google.gson.JsonObject go = ge.getAsJsonObject();',
+              '                if (!go.has("group") || !go.get("group").isJsonPrimitive() || !go.get("group").getAsJsonPrimitive().isString()) return false;',
+              '                String gname = go.get("group").getAsString();',
+              '                if (gname == null || gname.trim().isEmpty()) return false;',
+              '                if (!go.has("channels") || !go.get("channels").isJsonArray()) return false;',
+              '                com.google.gson.JsonArray channels = go.getAsJsonArray("channels");',
+              '                for (com.google.gson.JsonElement ce : channels) {',
+              '                    if (ce == null || !ce.isJsonObject()) continue;',
+              '                    com.google.gson.JsonObject co = ce.getAsJsonObject();',
+              '                    if (!co.has("name") || !co.has("urls")) continue;',
+              '                    com.google.gson.JsonElement nameEl = co.get("name");',
+              '                    com.google.gson.JsonElement urlsEl = co.get("urls");',
+              '                    if (nameEl == null || !nameEl.isJsonPrimitive() || !nameEl.getAsJsonPrimitive().isString()) continue;',
+              '                    if (urlsEl == null || !urlsEl.isJsonArray()) continue;',
+              '                    String name = nameEl.getAsString();',
+              '                    if (name == null || name.trim().isEmpty()) continue;',
+              '                    boolean hasUrl = false;',
+              '                    for (com.google.gson.JsonElement ue : urlsEl.getAsJsonArray()) {',
+              '                        if (ue != null && ue.isJsonPrimitive() && ue.getAsJsonPrimitive().isString()) {',
+              '                            String u = ue.getAsString();',
+              '                            if (u != null && !u.trim().isEmpty()) { hasUrl = true; break; }',
+              '                        }',
+              '                    }',
+              '                    if (hasUrl) validChannels++;',
+              '                }',
+              '            }',
+              '            return validChannels > 0;',
+              '        } catch (Throwable th) {',
+              '            return false;',
+              '        }',
+              '    }',
+              '    public static void requestLiveList(final String liveUrl, final boolean force, final LiveLoadCallback cb) {',
+              '        if (liveUrl == null || liveUrl.trim().isEmpty()) {',
+              '            if (cb != null) cb.onLiveListLoaded(LiveLoadResult.FAILED);',
+              '            return;',
+              '        }',
+              '        final String url = liveUrl.trim();',
+              '        boolean alreadyReady = false;',
+              '        boolean joinFlight = false;',
+              '        java.util.List<LiveLoadCallback> superseded = null;',
+              '        int genTmp = -1;',
+              '        synchronized (LIVE_LOAD_LOCK) {',
+              '            if (!force && liveState == LIVE_STATE_READY && url.equals(liveLoadedUrl) && hasRealLiveList()) {',
+              '                alreadyReady = true;',
+              '            } else if (!force && liveLoading && url.equals(liveLoadingUrl)) {',
+              '                // HMTV v1.0.23 round 5 (P1-1): force=true must supersede a same-URL',
+              '                // in-flight request instead of joining it; only a non-force caller',
+              '                // joins the flight.',
+              '                if (cb != null && !liveWaiters.contains(cb)) liveWaiters.add(cb);',
+              '                joinFlight = true;',
+              '            } else {',
+              '                // HMTV v1.0.23 round 4 (P0-2): a different URL (or force) supersedes',
+              '                // the in-flight request. Its waiters get a definite terminal result',
+              '                // instead of being silently dropped.',
+              '                superseded = new java.util.ArrayList<>(liveWaiters);',
+              '                liveWaiters.clear();',
+              '                liveRequestGeneration++;',
+              '                genTmp = liveRequestGeneration;',
+              '                liveLoading = true;',
+              '                liveLoadingUrl = url;',
+              '                liveRequestedUrl = url;',
+              '                if (cb != null && !liveWaiters.contains(cb)) liveWaiters.add(cb);',
+              '            }',
+              '        }',
+              '        if (alreadyReady) {',
+              '            if (cb != null) cb.onLiveListLoaded(LiveLoadResult.SUCCESS);',
+              '            return;',
+              '        }',
+              '        if (joinFlight) return;',
+              '        final int gen = genTmp;',
+              '        setLiveState(LIVE_STATE_LOADING);',
+              '        if (superseded != null) {',
+              '            for (LiveLoadCallback c : superseded) {',
+              '                try { c.onLiveListLoaded(LiveLoadResult.SUPERSEDED); } catch (Throwable th) { th.printStackTrace(); }',
+              '            }',
+              '        }',
+              '        com.lzy.okgo.OkGo.<String>get(url).execute(new com.lzy.okgo.callback.AbsCallback<String>() {',
+              '            @Override',
+              '            public String convertResponse(okhttp3.Response response) throws Throwable {',
+              '                return response.body().string();',
+              '            }',
+              '            @Override',
+              '            public void onSuccess(com.lzy.okgo.model.Response<String> response) {',
+              '                finishLiveLoad(gen, url, response.body(), true);',
+              '            }',
+              '            @Override',
+              '            public void onError(com.lzy.okgo.model.Response<String> response) {',
+              '                super.onError(response);',
+              '                finishLiveLoad(gen, url, null, false);',
+              '            }',
+              '        });',
+              '    }',
+              '    private static void finishLiveLoad(int gen, String url, String body, boolean httpOk) {',
+              '        com.google.gson.JsonArray arr = null;',
+              '        boolean valid = false;',
+              '        if (httpOk && body != null && !body.trim().isEmpty()) {',
+              '            try {',
+              '                java.util.LinkedHashMap<String, java.util.LinkedHashMap<String, java.util.ArrayList<String>>> map = new java.util.LinkedHashMap<>();',
+              '                com.github.tvbox.osc.util.live.TxtSubscribe.parse(map, body);',
+              '                arr = com.github.tvbox.osc.util.live.TxtSubscribe.live2JsonArray(map);',
+              '                valid = isValidLiveJson(arr);',
+              '            } catch (Throwable th) {',
+              '                th.printStackTrace();',
+              '            }',
+              '        }',
+              '        boolean ok = false;',
+              '        boolean changed = false;',
+              '        java.util.List<LiveLoadCallback> toNotify = null;',
+              '        synchronized (LIVE_LOAD_LOCK) {',
+              '            if (gen != liveRequestGeneration) {',
+              '                // Stale: superseded by a newer request or a config change. Its',
+              '                // waiters were already notified SUPERSEDED; notify nobody here.',
+              '                return;',
+              '            }',
+              '            liveLoading = false;',
+              '            liveLoadingUrl = null;',
+              '            if (valid) {',
+              '                if (commitLiveList(arr)) {',
+              '                    liveLoadedUrl = url;',
+              '                    liveDataVersion++;',
+              '                    ok = true;',
+              '                }',
+              '            }',
+              '            int newState = ok ? LIVE_STATE_READY : LIVE_STATE_FAILED;',
+              '            changed = (liveState != newState);',
+              '            liveState = newState;',
+              '            toNotify = new java.util.ArrayList<>(liveWaiters);',
+              '            liveWaiters.clear();',
+              '        }',
+              '        // HMTV v1.0.23 round 5 (P1-2): notify the detached waiters FIRST, then',
+              '        // post the event. EventBus dispatches synchronously on the main thread,',
+              '        // so posting first would let a subscriber start a new request before the',
+              '        // old waiters hear their terminal result. The state is already committed.',
+              '        LiveLoadResult result = ok ? LiveLoadResult.SUCCESS : LiveLoadResult.FAILED;',
+              '        for (LiveLoadCallback c : toNotify) {',
+              '            try {',
+              '                c.onLiveListLoaded(result);',
+              '            } catch (Throwable th) {',
+              '                th.printStackTrace();',
+              '            }',
+              '        }',
+              '        if (changed) postLiveChanged();',
+              '    }',
+          ])
+          t = t.replace(anchor, anchor + "\n" + loader2)
+          write(p, t)
+          print("ApiConfig: loader validation + request + commit added")
+
+          # 1c. ApiConfig.java: the no-"type" config path in parseJson calls loadLives()
+          #     directly (round 5, P1-3), bypassing the loader — the shared list changes
+          #     without liveDataVersion moving. Bump the version under the loader lock
+          #     right after that call (skipped automatically if loadLives throws).
+          #     Our config carries type:0 so this path is dormant today, but it is a
+          #     real writer and must be covered. No content compare, no hashing, and
+          #     the version definition is unchanged (identity of a successful commit).
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = read(p)
+          anchor = '                        loadLives(infoJson.get("lives").getAsJsonArray());'
+          assert t.count(anchor) == 1, "ApiConfig parseJson loadLives anchor not found"
+          t = t.replace(anchor, anchor + "\n                        synchronized (LIVE_LOAD_LOCK) { liveDataVersion++; }")
+          write(p, t)
+          print("ApiConfig: parseJson loadLives bumps liveDataVersion")
+
+          # 2. HomeActivity.java: ready branch records the config outcome in ApiConfig
+          #    (queryable state) and posts TYPE_HOME_CONFIG_FINISHED. The ready branch is
+          #    the single choke point reached on success AND on user-cancelled error
+          #    (dataInitOk forced true), so the state is set in both cases. The event alone
+          #    can be lost if UserFragment is not registered yet; the state is the fix.
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = read(p)
+          anchor = "        if (dataInitOk && jarInitOk) {"
+          assert t.count(anchor) == 1, "HomeActivity ready anchor not found"
+          t = t.replace(anchor, anchor + "\n" + "\n".join([
+              '            // HMTV v1.0.23 round 4: the outcome comes from the loadConfig callback',
+              '            // (setConfigLoadOk), not from the source list — parseJson never clears',
+              '            // sourceBeanList, so a failed reload would otherwise read stale sites',
+              '            // and misjudge FAILED as READY; and a pure-live config (no VOD sites)',
+              '            // is READY when its load succeeded, regardless of the source list.',
+              '            boolean cfgOk = com.github.tvbox.osc.api.ApiConfig.getConfigLoadOk();',
+              '            com.github.tvbox.osc.api.ApiConfig.setConfigState(cfgOk ? com.github.tvbox.osc.api.ApiConfig.CONFIG_STATE_READY : com.github.tvbox.osc.api.ApiConfig.CONFIG_STATE_FAILED);',
+              '            org.greenrobot.eventbus.EventBus.getDefault().post(new com.github.tvbox.osc.event.RefreshEvent(com.github.tvbox.osc.event.RefreshEvent.TYPE_HOME_CONFIG_FINISHED));',
+          ]))
+          write(p, t)
+          print("HomeActivity: config state recorded + TYPE_HOME_CONFIG_FINISHED posted")
+
+          # 2b. HomeActivity.java: invalidate the old-config live load right before a
+          #    NEW config load starts (round 5, P0-1; round 4 did this at initData()
+          #    entry, but the post-success recursive re-entry of initData() then
+          #    invalidated a load that had just finished). The loadConfig() call below
+          #    is the single place a new config load starts (first launch, 手动刷新源,
+          #    status-tap retry, dialog retry all restart HomeActivity and re-enter
+          #    initData() with dataInitOk false); the ready branch and the loadJar
+          #    branch never start a config load, so they correctly skip it. A config
+          #    in flight must not be able to commit after the new one starts.
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = read(p)
+          anchor = "        ApiConfig.get().loadConfig(useCacheConfig, new ApiConfig.LoadConfigCallback() {"
+          assert t.count(anchor) == 1, "HomeActivity loadConfig call anchor not found"
+          t = t.replace(anchor, "\n".join([
+              "        // HMTV v1.0.23 round 5: a new config load starts here — invalidate any",
+              "        // in-flight old-config live request (its waiters get SUPERSEDED) and",
+              "        // reset config/live tracking so a retry shows loading, not stale text.",
+              "        com.github.tvbox.osc.api.ApiConfig.invalidateLiveLoadForConfigChange();",
+          ]) + "\n" + anchor)
+          write(p, t)
+          print("HomeActivity: invalidate old live load before loadConfig()")
+
+          # 2c. HomeActivity.java: record the config outcome from the loadConfig callback
+          #    (round 4, P0-6). The ready branch reads this instead of inferring from the
+          #    source list. success() runs on cache hit, network fetch, and multi-config
+          #    paths alike; error() runs on every failure, including the "-1" fast path —
+          #    a later retry that succeeds overwrites it. The background silent refresh
+          #    (refreshConfigSilent) only writes cache files and never touches this flag.
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = read(p)
+          anchor = "\n".join([
+              "            @Override",
+              "            public void success() {",
+              "                dataInitOk = true;",
+              "                // HMTV v1.0.17: startup read cache; refresh silently in background (throttled, atomic, never touches live memory)",
+          ])
+          assert t.count(anchor) == 1, "HomeActivity loadConfig success anchor not found"
+          t = t.replace(anchor, anchor + "\n                com.github.tvbox.osc.api.ApiConfig.setConfigLoadOk(true);")
+          anchor = "\n".join([
+              "            public void error(String msg) {",
+              "                if (msg.equalsIgnoreCase(\"-1\")) {",
+          ])
+          assert t.count(anchor) == 1, "HomeActivity loadConfig error anchor not found"
+          t = t.replace(anchor, anchor + "\n                com.github.tvbox.osc.api.ApiConfig.setConfigLoadOk(false);")
+          write(p, t)
+          print("HomeActivity: config outcome recorded from loadConfig callback")
+
+          # 2d. HomeActivity.java: loadConfig error() must mark the outcome failed on
+          #    EVERY failure path (round 5, Gemini #1 — real bug), and a late callback
+          #    from a destroyed instance must not write the static flag or re-enter
+          #    initData() (round 5, ChatGPT P0-1). The "-1" branch already wrote
+          #    setConfigLoadOk(false) below; the dialog branch did not, so a cancelled
+          #    retry after an earlier success read the stale true and misjudged FAILED
+          #    as READY. The flag write is now the first line of error(), and the
+          #    dead-activity guard is the line before it. The "-1"-branch line stays
+          #    (redundant but harmless — not worth re-anchoring to remove).
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = read(p)
+          anchor = "\n".join([
+              "            public void error(String msg) {",
+              "                if (msg.equalsIgnoreCase(\"-1\")) {",
+          ])
+          assert t.count(anchor) == 1, "HomeActivity loadConfig error anchor not found"
+          t = t.replace(anchor, "\n".join([
+              "            public void error(String msg) {",
+              "                if (isFinishing() || isDestroyed()) return;",
+              "                com.github.tvbox.osc.api.ApiConfig.setConfigLoadOk(false);",
+              "                if (msg.equalsIgnoreCase(\"-1\")) {",
+          ]))
+          write(p, t)
+          print("HomeActivity: loadConfig error() fails flag on all paths + dead-activity guard")
+
+          # 2e. HomeActivity.java: same dead-activity guard on loadConfig success()
+          #    (round 5, ChatGPT P0-1). Manual refresh restarts HomeActivity; the old
+          #    instance's OkGo request is not cancelled on destroy, so its late success
+          #    must not write the static configLoadOk or re-enter initData() on a dead
+          #    activity. Within one live instance the calls are serial by construction
+          #    (single call site + dataInitOk gate), so no config generation is added.
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = read(p)
+          anchor = "\n".join([
+              "            @Override",
+              "            public void success() {",
+              "                dataInitOk = true;",
+              "                // HMTV v1.0.17: startup read cache; refresh silently in background (throttled, atomic, never touches live memory)",
+          ])
+          assert t.count(anchor) == 1, "HomeActivity loadConfig success anchor not found"
+          t = t.replace(anchor, "\n".join([
+              "            @Override",
+              "            public void success() {",
+              "                if (isFinishing() || isDestroyed()) return;",
+              "                dataInitOk = true;",
+              "                // HMTV v1.0.17: startup read cache; refresh silently in background (throttled, atomic, never touches live memory)",
+          ]))
+          write(p, t)
+          print("HomeActivity: loadConfig success() dead-activity guard")
+
+          # 3. UserFragment.java: home channel grid fields (round 3: no fragment-local
+          #    loading/failed/config flags — all state is read from ApiConfig).
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/fragment/UserFragment.java")
+          t = read(p)
+          anchor = "    public static TvRecyclerView tvHotListForLine;"
+          assert t.count(anchor) == 1, "tvHotListForLine field anchor not found"
+          fields = "\n".join([
+              '    // HMTV v1.0.23: 首页频道分组网格（第三轮：共享加载器 + 可查询状态 + 优先排序）',
+              '    private static final java.util.List<String> HOME_GROUP_ORDER = java.util.Arrays.asList("香港", "澳门", "台湾", "国内");',
+              '    private com.chad.library.adapter.base.BaseQuickAdapter<com.github.tvbox.osc.bean.LiveChannelItem, com.chad.library.adapter.base.BaseViewHolder> homeChannelAdapter;',
+              '    private android.widget.HorizontalScrollView homeTabScroll;',
+              '    private android.widget.LinearLayout homeTabRow;',
+              '    private android.widget.TextView homeStatusView;',
+              '    private String homeCurrentGroupName = "香港";',
+              '    private java.util.List<com.github.tvbox.osc.bean.LiveChannelGroup> homeDisplayGroups = new java.util.ArrayList<>();',
+              '    private long homeLastTapMs = 0;',
+              '    private com.github.tvbox.osc.api.ApiConfig.LiveLoadCallback homeLoadCallback = new com.github.tvbox.osc.api.ApiConfig.LiveLoadCallback() {',
+              '        @Override',
+              '        public void onLiveListLoaded(com.github.tvbox.osc.api.ApiConfig.LiveLoadResult result) {',
+              '            if (getView() == null || !isAdded() || getActivity() == null || getActivity().isFinishing()) return;',
+              '            // HMTV v1.0.23 round 4: SUPERSEDED just means a newer request took over;',
+              '            // re-read shared state — the new request notifies on completion.',
+              '            updateHomeChannelGridUI();',
+              '        }',
+              '    };',
+          ]) + "\n"
+          t = t.replace(anchor, anchor + "\n" + fields)
+          write(p, t)
+          print("UserFragment: home channel grid fields added")
+
+          # 4. UserFragment.java: home channel grid + group tabs implementation (round 3).
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/fragment/UserFragment.java")
+          t = read(p)
+          methods = "\n".join([
+              '    // HMTV v1.0.23: 首页频道分组网格 —— 分组标签行 + 频道网格，点台进直播（第三轮）',
+              '    private int homeDp(int dp) {',
+              '        return (int) (dp * getResources().getDisplayMetrics().density + 0.5f);',
+              '    }',
+              '    private int homeLiveState() {',
+              '        try {',
+              '            return com.github.tvbox.osc.api.ApiConfig.getLiveState();',
+              '        } catch (Throwable th) {',
+              '            return com.github.tvbox.osc.api.ApiConfig.LIVE_STATE_IDLE;',
+              '        }',
+              '    }',
+              '    private boolean homeConfigReady() {',
+              '        try {',
+              '            return com.github.tvbox.osc.api.ApiConfig.getConfigState() == com.github.tvbox.osc.api.ApiConfig.CONFIG_STATE_READY;',
+              '        } catch (Throwable th) {',
+              '            return false;',
+              '        }',
+              '    }',
+              '    private boolean homeConfigFailed() {',
+              '        try {',
+              '            return com.github.tvbox.osc.api.ApiConfig.getConfigState() == com.github.tvbox.osc.api.ApiConfig.CONFIG_STATE_FAILED;',
+              '        } catch (Throwable th) {',
+              '            return false;',
+              '        }',
+              '    }',
+              '    private String homeProxyLiveUrl() {',
+              '        java.util.List<com.github.tvbox.osc.bean.LiveChannelGroup> groups = com.github.tvbox.osc.api.ApiConfig.get().getChannelGroupList();',
+              '        if (groups == null) return null;',
+              '        for (com.github.tvbox.osc.bean.LiveChannelGroup g : groups) {',
+              '            if (g != null && g.getGroupName() != null && g.getGroupName().trim().startsWith("http://127.0.0.1")) return g.getGroupName().trim();',
+              '        }',
+              '        return null;',
+              '    }',
+              '    private String homeDecodeProxyUrl(String proxyUrl) {',
+              '        try {',
+              '            android.net.Uri parsed = android.net.Uri.parse(proxyUrl);',
+              '            String ext = parsed.getQueryParameter("ext");',
+              '            if (ext == null || ext.isEmpty()) return null;',
+              '            String liveUrl = new String(android.util.Base64.decode(ext, android.util.Base64.DEFAULT | android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP), "UTF-8");',
+              '            if (liveUrl == null || liveUrl.trim().isEmpty()) return null;',
+              '            return liveUrl.trim();',
+              '        } catch (Throwable th) {',
+              '            return null;',
+              '        }',
+              '    }',
+              '    private void buildHomeDisplayGroups() {',
+              '        homeDisplayGroups = new java.util.ArrayList<>();',
+              '        java.util.List<com.github.tvbox.osc.bean.LiveChannelGroup> groups = com.github.tvbox.osc.api.ApiConfig.get().getChannelGroupList();',
+              '        if (groups == null) return;',
+              '        for (String name : HOME_GROUP_ORDER) {',
+              '            for (com.github.tvbox.osc.bean.LiveChannelGroup g : groups) {',
+              '                if (g != null && g.getGroupName() != null && name.equals(g.getGroupName().trim()) && com.github.tvbox.osc.api.ApiConfig.isRealLiveGroup(g)) { homeDisplayGroups.add(g); break; }',
+              '            }',
+              '        }',
+              '        for (com.github.tvbox.osc.bean.LiveChannelGroup g : groups) {',
+              '            if (g != null && com.github.tvbox.osc.api.ApiConfig.isRealLiveGroup(g) && !homeDisplayGroups.contains(g)) { homeDisplayGroups.add(g); }',
+              '        }',
+              '    }',
+              '    private int homeGridSpanCount() {',
+              '        // HMTV v1.0.23 round 5 (字符标准, user 2026-12-04): portrait is always',
+              '        // 2 columns so every channel name (longest 8.4 em, about 118dp at 14sp)',
+              '        // shows in full at one uniform size; landscape/TV still scale by width.',
+              '        // Rotation re-evaluates via onConfigurationChanged -> applyHomeGridSpanCount().',
+              '        try {',
+              '            if (getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT) return 2;',
+              '        } catch (Throwable th) {',
+              '        }',
+              '        int widthDp = 360;',
+              '        try {',
+              '            int sw = getResources().getConfiguration().screenWidthDp;',
+              '            if (sw > 0) widthDp = sw;',
+              '        } catch (Throwable th) {',
+              '        }',
+              '        int span = widthDp / 110;',
+              '        if (span < 2) span = 2;',
+              '        if (span > 5) span = 5;',
+              '        return span;',
+              '    }',
+              '    private void applyHomeGridSpanCount() {',
+              '        if (tvHotListForGrid == null) return;',
+              '        int firstVisible = 0;',
+              '        if (tvHotListForGrid.getChildCount() > 0) {',
+              '            android.view.View firstChild = tvHotListForGrid.getChildAt(0);',
+              '            if (firstChild != null) {',
+              '                int pos = tvHotListForGrid.getChildAdapterPosition(firstChild);',
+              '                if (pos >= 0) firstVisible = pos;',
+              '            }',
+              '        }',
+              '        tvHotListForGrid.setLayoutManager(new com.owen.tvrecyclerview.widget.V7GridLayoutManager(mContext, homeGridSpanCount()));',
+              '        if (firstVisible > 0) tvHotListForGrid.scrollToPosition(firstVisible);',
+              '    }',
+              '    @Override',
+              '    public void onConfigurationChanged(android.content.res.Configuration newConfig) {',
+              '        super.onConfigurationChanged(newConfig);',
+              '        applyHomeGridSpanCount();',
+              '    }',
+              '    @Subscribe(threadMode = ThreadMode.MAIN)',
+              '    public void refresh(com.github.tvbox.osc.event.RefreshEvent event) {',
+              '        if (event.type == com.github.tvbox.osc.event.RefreshEvent.TYPE_HOME_CONFIG_FINISHED',
+              '                || event.type == com.github.tvbox.osc.event.RefreshEvent.TYPE_HOME_LIVE_CHANGED) {',
+              '            refreshHomeChannelGrid();',
+              '        }',
+              '    }',
+              '    private void setupHomeChannelGrid() {',
+              '        if (tvHotListForGrid == null) return;',
+              '        if (homeChannelAdapter == null) {',
+              '            homeChannelAdapter = new com.chad.library.adapter.base.BaseQuickAdapter<com.github.tvbox.osc.bean.LiveChannelItem, com.chad.library.adapter.base.BaseViewHolder>(R.layout.item_source_tag, new java.util.ArrayList<com.github.tvbox.osc.bean.LiveChannelItem>()) {',
+              '                @Override',
+              '                protected void convert(com.chad.library.adapter.base.BaseViewHolder helper, com.github.tvbox.osc.bean.LiveChannelItem item) {',
+              '                    android.widget.TextView tv = helper.getView(R.id.item_source_tag);',
+              '                    tv.setText(item.getChannelName());',
+              '                    tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);',
+              '                    tv.setSingleLine(true);',
+              '                    tv.setEllipsize(android.text.TextUtils.TruncateAt.END);',
+              '                    tv.setGravity(android.view.Gravity.CENTER);',
+              '                    tv.setPadding(homeDp(6), homeDp(6), homeDp(6), homeDp(6));',
+              '                    android.view.ViewGroup.LayoutParams lp = helper.itemView.getLayoutParams();',
+              '                    if (lp != null && lp.height != homeDp(48)) {',
+              '                        lp.height = homeDp(48);',
+              '                        helper.itemView.setLayoutParams(lp);',
+              '                    }',
+              '                }',
+              '            };',
+              '            homeChannelAdapter.setOnItemClickListener(new com.chad.library.adapter.base.BaseQuickAdapter.OnItemClickListener() {',
+              '                @Override',
+              '                public void onItemClick(com.chad.library.adapter.base.BaseQuickAdapter adapter, android.view.View view, int position) {',
+              '                    long homeTapNow = android.os.SystemClock.uptimeMillis();',
+              '                    if (homeTapNow - homeLastTapMs < 500) return;',
+              '                    homeLastTapMs = homeTapNow;',
+              '                    com.github.tvbox.osc.util.FastClickCheckUtil.check(view);',
+              '                    com.github.tvbox.osc.bean.LiveChannelItem item = (com.github.tvbox.osc.bean.LiveChannelItem) adapter.getItem(position);',
+              '                    if (item == null || item.getChannelName() == null) return;',
+              '                    com.github.tvbox.osc.bean.LiveChannelGroup g = null;',
+              '                    for (com.github.tvbox.osc.bean.LiveChannelGroup cand : homeDisplayGroups) {',
+              '                        if (cand != null && cand.getGroupName() != null && homeCurrentGroupName != null && homeCurrentGroupName.equals(cand.getGroupName().trim())) { g = cand; break; }',
+              '                    }',
+              '                    if (g == null || g.getGroupName() == null) return;',
+              '                    android.os.Bundle bundle = new android.os.Bundle();',
+              '                    bundle.putInt("groupIndex", g.getGroupIndex());',
+              '                    bundle.putInt("channelIndex", item.getChannelIndex());',
+              '                    bundle.putString("groupName", g.getGroupName());',
+              '                    bundle.putString("channelName", item.getChannelName());',
+              '                    bundle.putInt("liveDataVersion", com.github.tvbox.osc.api.ApiConfig.getLiveDataVersion());',
+              '                    jumpActivity(LivePlayActivity.class, bundle);',
+              '                }',
+              '            });',
+              '        }',
+              '        tvHotListForGrid.setAdapter(homeChannelAdapter);',
+              '        android.view.ViewGroup root = (android.view.ViewGroup) tvHotListForGrid.getParent();',
+              '        if (root != null) {',
+              '            android.view.View existingBar = root.findViewWithTag("home_group_bar");',
+              '            if (existingBar instanceof android.widget.HorizontalScrollView) {',
+              '                homeTabScroll = (android.widget.HorizontalScrollView) existingBar;',
+              '                if (homeTabScroll.getChildCount() > 0 && homeTabScroll.getChildAt(0) instanceof android.widget.LinearLayout) {',
+              '                    homeTabRow = (android.widget.LinearLayout) homeTabScroll.getChildAt(0);',
+              '                }',
+              '            } else {',
+              '                homeTabScroll = new android.widget.HorizontalScrollView(mContext);',
+              '                homeTabScroll.setTag("home_group_bar");',
+              '                homeTabScroll.setHorizontalScrollBarEnabled(false);',
+              '                homeTabRow = new android.widget.LinearLayout(mContext);',
+              '                homeTabRow.setOrientation(android.widget.LinearLayout.HORIZONTAL);',
+              '                homeTabScroll.addView(homeTabRow, new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT));',
+              '                android.widget.LinearLayout.LayoutParams rp = new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);',
+              '                rp.topMargin = homeDp(10);',
+              '                rp.bottomMargin = homeDp(4);',
+              '                root.addView(homeTabScroll, root.indexOfChild(tvHotListForGrid), rp);',
+              '            }',
+              '            android.view.View existingStatus = root.findViewWithTag("home_status_view");',
+              '            if (existingStatus instanceof android.widget.TextView) {',
+              '                homeStatusView = (android.widget.TextView) existingStatus;',
+              '            } else {',
+              '                homeStatusView = new android.widget.TextView(mContext);',
+              '                homeStatusView.setTag("home_status_view");',
+              '                homeStatusView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16);',
+              '                homeStatusView.setGravity(android.view.Gravity.CENTER);',
+              '                homeStatusView.setPadding(homeDp(16), homeDp(16), homeDp(16), homeDp(16));',
+              '                homeStatusView.setTextColor(getResources().getColor(R.color.color_FFFFFF_70));',
+              '                homeStatusView.setVisibility(android.view.View.GONE);',
+              '                homeStatusView.setOnClickListener(new android.view.View.OnClickListener() {',
+              '                    @Override',
+              '                    public void onClick(android.view.View v) {',
+              '                        if (mContext == null) return;',
+              '                        if (homeConfigFailed()) {',
+              '                            try {',
+              '                                android.content.Intent intent = new android.content.Intent(mContext, com.github.tvbox.osc.ui.activity.HomeActivity.class);',
+              '                                intent.setFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK | android.content.Intent.FLAG_ACTIVITY_NEW_TASK);',
+              '                                android.os.Bundle bundle = new android.os.Bundle();',
+              '                                bundle.putBoolean("useCache", false);',
+              '                                intent.putExtras(bundle);',
+              '                                mContext.startActivity(intent);',
+              '                            } catch (Throwable th) {',
+              '                                th.printStackTrace();',
+              '                            }',
+              '                            return;',
+              '                        }',
+              '                        retryHomeLiveLoad();',
+              '                    }',
+              '                });',
+              '                android.widget.LinearLayout.LayoutParams sp = new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);',
+              '                sp.topMargin = homeDp(16);',
+              '                root.addView(homeStatusView, root.indexOfChild(tvHotListForGrid), sp);',
+              '            }',
+              '        }',
+              '        applyHomeGridSpanCount();',
+              '        tvHotListForLine.setVisibility(android.view.View.GONE);',
+              '        refreshHomeChannelGrid();',
+              '    }',
+              '    private void refreshHomeChannelGrid() {',
+              '        if (tvHotListForGrid == null || getView() == null) return;',
+              '        if (homeChannelAdapter == null) {',
+              '            setupHomeChannelGrid();',
+              '            return;',
+              '        }',
+              '        ensureHomeLiveList();',
+              '    }',
+              '    private void ensureHomeLiveList() {',
+              '        if (getView() == null || !isAdded()) return;',
+              '        // HMTV v1.0.23 round 4 (P0-1/P0-3): obey the state machine. FAILED is terminal',
+              '        // until the user retries — a FAILED post used to re-enter here and fire a new',
+              '        // request, looping forever while the m3u stayed unreachable. LOADING waits for',
+              '        // the shared result; a config still loading waits too (its placeholder URL',
+              '        // would be the OLD config\'s). Only CONFIG READY + live IDLE/READY may start.',
+              '        if (homeConfigFailed()) { updateHomeChannelGridUI(); return; }',
+              '        int homeState = homeLiveState();',
+              '        if (homeState == com.github.tvbox.osc.api.ApiConfig.LIVE_STATE_FAILED) { updateHomeChannelGridUI(); return; }',
+              '        if (homeState == com.github.tvbox.osc.api.ApiConfig.LIVE_STATE_LOADING) { updateHomeChannelGridUI(); return; }',
+              '        if (!homeConfigReady()) { updateHomeChannelGridUI(); return; }',
+              '        String proxyUrl = homeProxyLiveUrl();',
+              '        if (proxyUrl != null) {',
+              '            String liveUrl = homeDecodeProxyUrl(proxyUrl);',
+              '            if (liveUrl == null) {',
+              '                com.github.tvbox.osc.api.ApiConfig.noteLiveLoadFailed();',
+              '                updateHomeChannelGridUI();',
+              '                return;',
+              '            }',
+              '            // Round 4 (P0-3): only reuse the loaded list if it was loaded from THIS',
+              '            // target URL. "Has old data" is not "the current source has loaded".',
+              '            if (homeState == com.github.tvbox.osc.api.ApiConfig.LIVE_STATE_READY',
+              '                    && liveUrl.equals(com.github.tvbox.osc.api.ApiConfig.getLiveLoadedUrl())',
+              '                    && com.github.tvbox.osc.api.ApiConfig.hasRealLiveList()) {',
+              '                updateHomeChannelGridUI();',
+              '                return;',
+              '            }',
+              '            com.github.tvbox.osc.api.ApiConfig.requestLiveList(liveUrl, false, homeLoadCallback);',
+              '            updateHomeChannelGridUI();',
+              '            return;',
+              '        }',
+              '        updateHomeChannelGridUI();',
+              '    }',
+              '    private void retryHomeLiveLoad() {',
+              '        if (getView() == null || !isAdded()) return;',
+              '        String liveUrl = null;',
+              '        String proxyUrl = homeProxyLiveUrl();',
+              '        if (proxyUrl != null) liveUrl = homeDecodeProxyUrl(proxyUrl);',
+              '        if (liveUrl == null || liveUrl.trim().isEmpty()) liveUrl = com.github.tvbox.osc.api.ApiConfig.getLiveRequestedUrl();',
+              '        if (liveUrl == null || liveUrl.trim().isEmpty()) liveUrl = com.github.tvbox.osc.api.ApiConfig.getLiveLoadedUrl();',
+              '        if (liveUrl == null || liveUrl.trim().isEmpty()) {',
+              '            updateHomeChannelGridUI();',
+              '            return;',
+              '        }',
+              '        com.github.tvbox.osc.api.ApiConfig.requestLiveList(liveUrl.trim(), true, homeLoadCallback);',
+              '        updateHomeChannelGridUI();',
+              '    }',
+              '    private void updateHomeChannelGridUI() {',
+              '        if (homeChannelAdapter == null || tvHotListForGrid == null) return;',
+              '        buildHomeDisplayGroups();',
+              '        tvHotListForLine.setVisibility(android.view.View.GONE);',
+              '        int liveState = homeLiveState();',
+              '        boolean configFailed = homeConfigFailed();',
+              '        if (homeDisplayGroups == null || homeDisplayGroups.isEmpty()) {',
+              '            if (homeTabScroll != null) homeTabScroll.setVisibility(android.view.View.GONE);',
+              '            tvHotListForGrid.setVisibility(android.view.View.GONE);',
+              '            homeChannelAdapter.setNewData(new java.util.ArrayList<com.github.tvbox.osc.bean.LiveChannelItem>());',
+              '            if (homeStatusView != null) {',
+              '                homeStatusView.setVisibility(android.view.View.VISIBLE);',
+              '                if (configFailed) {',
+              '                    homeStatusView.setText("配置加载失败，点击重试");',
+              '                    homeStatusView.setClickable(true);',
+              '                } else if (liveState == com.github.tvbox.osc.api.ApiConfig.LIVE_STATE_FAILED) {',
+              '                    homeStatusView.setText("频道加载失败，请重试");',
+              '                    homeStatusView.setClickable(true);',
+              '                } else if (liveState == com.github.tvbox.osc.api.ApiConfig.LIVE_STATE_LOADING || !homeConfigReady()) {',
+              '                    homeStatusView.setText("正在加载频道…");',
+              '                    homeStatusView.setClickable(false);',
+              '                } else {',
+              '                    homeStatusView.setText("暂无可用频道");',
+              '                    homeStatusView.setClickable(false);',
+              '                }',
+              '            }',
+              '            return;',
+              '        }',
+              '        com.github.tvbox.osc.bean.LiveChannelGroup selected = null;',
+              '        for (com.github.tvbox.osc.bean.LiveChannelGroup g : homeDisplayGroups) {',
+              '            if (g != null && g.getGroupName() != null && homeCurrentGroupName != null && homeCurrentGroupName.equals(g.getGroupName().trim())) { selected = g; break; }',
+              '        }',
+              '        if (selected == null) {',
+              '            selected = homeDisplayGroups.get(0);',
+              '            homeCurrentGroupName = selected.getGroupName();',
+              '        }',
+              '        if (homeTabScroll != null) homeTabScroll.setVisibility(android.view.View.VISIBLE);',
+              '        buildHomeGroupTabs();',
+              '        java.util.List<com.github.tvbox.osc.bean.LiveChannelItem> items = new java.util.ArrayList<>();',
+              '        if (selected.getLiveChannels() != null) items.addAll(selected.getLiveChannels());',
+              '        if (items.isEmpty()) {',
+              '            tvHotListForGrid.setVisibility(android.view.View.GONE);',
+              '            if (homeStatusView != null) {',
+              '                homeStatusView.setVisibility(android.view.View.VISIBLE);',
+              '                homeStatusView.setText("暂无可用频道");',
+              '                homeStatusView.setClickable(false);',
+              '            }',
+              '        } else {',
+              '            if (homeStatusView != null) {',
+              '                if (liveState == com.github.tvbox.osc.api.ApiConfig.LIVE_STATE_FAILED || configFailed) {',
+              '                    homeStatusView.setVisibility(android.view.View.VISIBLE);',
+              '                    homeStatusView.setText("频道更新失败，当前显示上次加载的频道。点击重试。");',
+              '                    homeStatusView.setClickable(true);',
+              '                } else {',
+              '                    homeStatusView.setVisibility(android.view.View.GONE);',
+              '                }',
+              '            }',
+              '            tvHotListForGrid.setVisibility(android.view.View.VISIBLE);',
+              '        }',
+              '        homeChannelAdapter.setNewData(items);',
+              '        updateHomeTabHighlight();',
+              '    }',
+              '    private void buildHomeGroupTabs() {',
+              '        if (homeTabRow == null) return;',
+              '        homeTabRow.removeAllViews();',
+              '        for (com.github.tvbox.osc.bean.LiveChannelGroup g : homeDisplayGroups) {',
+              '            if (g == null || g.getGroupName() == null) continue;',
+              '            final String name = g.getGroupName().trim();',
+              '            android.widget.TextView tab = new android.widget.TextView(mContext);',
+              '            tab.setText(name);',
+              '            tab.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18);',
+              '            tab.setGravity(android.view.Gravity.CENTER);',
+              '            tab.setPadding(homeDp(12), homeDp(8), homeDp(12), homeDp(8));',
+              '            tab.setBackgroundResource(R.drawable.shape_user_home);',
+              '            tab.setClickable(true);',
+              '            tab.setFocusable(true);',
+              '            tab.setFocusableInTouchMode(false);',
+              '            tab.setTag(name);',
+              '            tab.setOnClickListener(new android.view.View.OnClickListener() {',
+              '                @Override',
+              '                public void onClick(android.view.View v) {',
+              '                    selectHomeGroup(name);',
+              '                }',
+              '            });',
+              '            android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);',
+              '            lp.setMargins(homeDp(6), 0, homeDp(6), 0);',
+              '            homeTabRow.addView(tab, lp);',
+              '        }',
+              '    }',
+              '    private void updateHomeTabHighlight() {',
+              '        if (homeTabRow == null) return;',
+              '        for (int i = 0; i < homeTabRow.getChildCount(); i++) {',
+              '            android.view.View c = homeTabRow.getChildAt(i);',
+              '            if (!(c instanceof android.widget.TextView)) continue;',
+              '            android.widget.TextView tab = (android.widget.TextView) c;',
+              '            Object tag = tab.getTag();',
+              '            String name = (tag instanceof String) ? (String) tag : null;',
+              '            if (name != null && name.equals(homeCurrentGroupName)) {',
+              '                tab.setTextColor(android.graphics.Color.WHITE);',
+              '                tab.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);',
+              '            } else {',
+              '                tab.setTextColor(getResources().getColor(R.color.color_FFFFFF_70));',
+              '                tab.setTypeface(android.graphics.Typeface.DEFAULT);',
+              '            }',
+              '        }',
+              '    }',
+              '    private void selectHomeGroup(String name) {',
+              '        if (name == null) return;',
+              '        homeCurrentGroupName = name;',
+              '        updateHomeChannelGridUI();',
+              '    }',
+          ]) + "\n"
+          anchor = "    private void initHomeHotVod(HomeHotVodAdapter adapter) {"
+          assert t.count(anchor) == 1, "initHomeHotVod anchor not found"
+          t = t.replace(anchor, methods + anchor)
+          write(p, t)
+          print("UserFragment: home channel grid methods added")
+
+          # 5. UserFragment.java: wire the home channel grid at the end of init() (after the Douban style block).
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/fragment/UserFragment.java")
+          t = read(p)
+          anchor = "\n".join([
+              "        } else {",
+              "            tvHotListForGrid.setVisibility(View.GONE);",
+              "            tvHotListForLine.setVisibility(View.VISIBLE);",
+              "        }",
+              "    }",
+          ])
+          assert t.count(anchor) == 1, "init() HOME_REC_STYLE anchor not found"
+          new = "\n".join([
+              "        } else {",
+              "            tvHotListForGrid.setVisibility(View.GONE);",
+              "            tvHotListForLine.setVisibility(View.VISIBLE);",
+              "        }",
+              "        // HMTV v1.0.23: 首页频道分组网格（覆盖上面的豆瓣样式逻辑）",
+              "        setupHomeChannelGrid();",
+              "    }",
+          ])
+          t = t.replace(anchor, new)
+          write(p, t)
+          print("UserFragment: setupHomeChannelGrid() wired in init()")
+
+          # 6. UserFragment.java: refresh the home channel grid when returning to home.
+          #    init() and onFragmentResume() actively read the shared ApiConfig state, so an
+          #    event lost before the fragment registered cannot leave the grid stuck.
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/fragment/UserFragment.java")
+          t = read(p)
+          anchor = "\n".join([
+              "            homeHotVodAdapter.setNewData(vodList);",
+              "        }",
+              "    }",
+          ])
+          assert t.count(anchor) == 1, "onFragmentResume() anchor not found"
+          new = "\n".join([
+              "            homeHotVodAdapter.setNewData(vodList);",
+              "        }",
+              "        // HMTV v1.0.23: 回到首页时刷新频道网格（主动读共享状态；事件只是通知）",
+              "        refreshHomeChannelGrid();",
+              "    }",
+          ])
+          t = t.replace(anchor, new)
+          write(p, t)
+          print("UserFragment: refreshHomeChannelGrid() wired in onFragmentResume()")
+
+          # 6b. UserFragment.java: drop the loader waiter when the fragment goes away
+          #     (round 4, P1-2). The callback holds the fragment; without this the static
+          #     liveWaiters list keeps it alive until the request ends. onDestroy is the
+          #     right hook: the callback only touches UI through guarded updateHomeChannelGridUI,
+          #     and a recreated fragment re-reads shared state in init().
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/fragment/UserFragment.java")
+          t = read(p)
+          anchor = "\n".join([
+              "    @Override",
+              "    public void onDestroy() {",
+              "        super.onDestroy();",
+              "        EventBus.getDefault().unregister(this);",
+          ])
+          assert t.count(anchor) == 1, "UserFragment onDestroy anchor not found"
+          t = t.replace(anchor, anchor + "\n        com.github.tvbox.osc.api.ApiConfig.cancelLiveLoad(homeLoadCallback);")
+          write(p, t)
+          print("UserFragment: onDestroy() drops the loader waiter")
+
+          # 7. LivePlayActivity.java: route loadProxyLives() through the shared loader.
+          #    This is the upstream method every live-page path already calls (initLiveChannelList
+          #    placeholder path + history source switch), so routing it covers all live-page loads.
+          #    The decode stays here (its two toasts are kept); the fetch+parse+commit moves to
+          #    ApiConfig.requestLiveList. Replace the whole method body by slice.
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/LivePlayActivity.java")
+          t = read(p)
+          start_anchor = "\n".join([
+              "    //加载列表",
+              "    public void loadProxyLives(String url) {",
+          ])
+          end_anchor = "\n".join([
+              "    @Subscribe(threadMode = ThreadMode.MAIN)",
+              "    public void refresh(RefreshEvent event) {",
+          ])
+          assert t.count(start_anchor) == 1, "loadProxyLives start anchor not found"
+          assert t.count(end_anchor) == 1, "loadProxyLives end anchor not found"
+          start = t.index(start_anchor)
+          end = t.index(end_anchor, start)
+          new_method = "\n".join([
+              "    // HMTV v1.0.23 round 4: keep the loader callback so onDestroy can drop it.",
+              "    private com.github.tvbox.osc.api.ApiConfig.LiveLoadCallback liveLoadCallback;",
+              "    //加载列表",
+              "    public void loadProxyLives(String url) {",
+              "        try {",
+              "            Uri parsedUrl = Uri.parse(url);",
+              "            url = new String(Base64.decode(parsedUrl.getQueryParameter(\"ext\"), Base64.DEFAULT | Base64.URL_SAFE | Base64.NO_WRAP), \"UTF-8\");",
+              "            if (url.equals(\"\")) {",
+              "                Toast.makeText(App.getInstance(), getString(R.string.act_live_play_empty_live_url), Toast.LENGTH_LONG).show();",
+              "                finish();",
+              "                return;",
+              "            }",
+              "        } catch (Throwable th) {",
+              "            Toast.makeText(App.getInstance(), getString(R.string.act_live_play_empty_channel), Toast.LENGTH_SHORT).show();",
+              "            finish();",
+              "            return;",
+              "        }",
+              "        // HMTV v1.0.23 round 4: route through the shared loader in ApiConfig",
+              "        // (single-flight + generation + validate-before-commit); this page only",
+              "        // consumes the shared result and never fetches the m3u itself any more.",
+              "        final String liveUrl = url;",
+              "        showLoading();",
+              "        liveLoadCallback = new com.github.tvbox.osc.api.ApiConfig.LiveLoadCallback() {",
+              "            @Override",
+              "            public void onLiveListLoaded(com.github.tvbox.osc.api.ApiConfig.LiveLoadResult result) {",
+              "                if (isFinishing()) return;",
+              "                // HMTV v1.0.23 round 4: SUPERSEDED means a newer request (history",
+              "                // source switch, or a config change) took over — not an error. The",
+              "                // superseding request's callback owns the UI now; stay silent here.",
+              "                if (result == com.github.tvbox.osc.api.ApiConfig.LiveLoadResult.SUPERSEDED) return;",
+              "                if (result != com.github.tvbox.osc.api.ApiConfig.LiveLoadResult.SUCCESS) {",
+              "                    android.widget.Toast.makeText(com.github.tvbox.osc.App.getInstance(), getString(com.github.tvbox.osc.R.string.act_live_play_network_error), android.widget.Toast.LENGTH_LONG).show();",
+              "                    finish();",
+              "                    return;",
+              "                }",
+              "                java.util.List<com.github.tvbox.osc.bean.LiveChannelGroup> list = com.github.tvbox.osc.api.ApiConfig.get().getChannelGroupList();",
+              "                if (list == null || list.isEmpty()) {",
+              "                    android.widget.Toast.makeText(com.github.tvbox.osc.App.getInstance(), getString(com.github.tvbox.osc.R.string.act_live_play_empty_channel), android.widget.Toast.LENGTH_SHORT).show();",
+              "                    finish();",
+              "                    return;",
+              "                }",
+              "                liveChannelGroupList.clear();",
+              "                liveChannelGroupList.addAll(list);",
+              "                // HMTV v1.0.23 round 4: restore the injectFavGroup() call round 3",
+              "                // dropped when this method was rewritten — without it the 收藏 group",
+              "                // never appears on the cold-start auto-enter path or on history-source",
+              "                // switch (both go through here, not initLiveChannelList).",
+              "                injectFavGroup();",
+              "                mHandler.post(new Runnable() {",
+              "                    @Override",
+              "                    public void run() {",
+              "                        if (isFinishing() || isDestroyed()) return;",
+              "                        LivePlayActivity.this.showSuccess();",
+              "                        initLiveState();",
+              "                    }",
+              "                });",
+              "            }",
+              "        };",
+              "        com.github.tvbox.osc.api.ApiConfig.requestLiveList(liveUrl, false, liveLoadCallback);",
+              "    }",
+          ]) + "\n\n"
+          t = t[:start] + new_method + t[end:]
+          write(p, t)
+          print("LivePlayActivity: loadProxyLives() routed through shared loader")
+
+          # 7b. LivePlayActivity.java: drop the loader waiter in onDestroy (round 4, P1-2).
+          #     The callback is kept in the liveLoadCallback field (added in step 7) so it can
+          #     be removed here; otherwise the static liveWaiters list holds the activity
+          #     until the request ends.
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/LivePlayActivity.java")
+          t = read(p)
+          anchor = "\n".join([
+              "    @Override",
+              "    protected void onDestroy() {",
+              "        super.onDestroy();",
+          ])
+          assert t.count(anchor) == 1, "LivePlayActivity onDestroy anchor not found"
+          t = t.replace(anchor, anchor + "\n        com.github.tvbox.osc.api.ApiConfig.cancelLiveLoad(liveLoadCallback);")
+          write(p, t)
+          print("LivePlayActivity: onDestroy() drops the loader waiter")
+
+          # 7c. LivePlayActivity.java: local load generation (round 5, ChatGPT P0-2/P0-3
+          #     + Gemini #2). The shared loader's SUPERSEDED means "someone else took
+          #     over" — but this page cannot assume the new request belongs to it. Keep
+          #     a per-activity generation, bumped on every loadProxyLives() call; the
+          #     callback and the delayed Runnable capture the value at request time.
+          #     SUPERSEDED from my own newer request (history-source switch) returns
+          #     silently; SUPERSEDED from an external request (config change) finishes
+          #     back to home instead of staying on Loading forever. Also cancel the old
+          #     callback before assigning a new one, so one activity never leaves two
+          #     different waiters on the same flight.
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/LivePlayActivity.java")
+          t = read(p)
+          anchor = "    private com.github.tvbox.osc.api.ApiConfig.LiveLoadCallback liveLoadCallback;"
+          assert t.count(anchor) == 1, "LivePlayActivity liveLoadCallback field anchor not found"
+          t = t.replace(anchor, anchor + "\n    private int homeLiveUiGeneration = 0;")
+          anchor = "\n".join([
+              "        final String liveUrl = url;",
+              "        showLoading();",
+              "        liveLoadCallback = new com.github.tvbox.osc.api.ApiConfig.LiveLoadCallback() {",
+          ])
+          assert t.count(anchor) == 1, "LivePlayActivity loadProxyLives request anchor not found"
+          t = t.replace(anchor, "\n".join([
+              "        // HMTV v1.0.23 round 5: local load generation — the callback and the",
+              "        // delayed Runnable capture the value at request time and ignore any",
+              "        // result whose generation has moved on.",
+              "        homeLiveUiGeneration++;",
+              "        final int homeUiGen = homeLiveUiGeneration;",
+              "        final String liveUrl = url;",
+              "        showLoading();",
+              "        if (liveLoadCallback != null) com.github.tvbox.osc.api.ApiConfig.cancelLiveLoad(liveLoadCallback);",
+              "        liveLoadCallback = new com.github.tvbox.osc.api.ApiConfig.LiveLoadCallback() {",
+          ]))
+          anchor = "\n".join([
+              "                // HMTV v1.0.23 round 4: SUPERSEDED means a newer request (history",
+              "                // source switch, or a config change) took over — not an error. The",
+              "                // superseding request's callback owns the UI now; stay silent here.",
+              "                if (result == com.github.tvbox.osc.api.ApiConfig.LiveLoadResult.SUPERSEDED) return;",
+          ])
+          assert t.count(anchor) == 1, "LivePlayActivity SUPERSEDED anchor not found"
+          t = t.replace(anchor, "\n".join([
+              "                // HMTV v1.0.23 round 5: SUPERSEDED from my own newer request (a",
+              "                // history-source switch) is silent — the new callback owns the UI.",
+              "                // SUPERSEDED from an external request (config change) means nobody",
+              "                // will complete this page's load — finish back to home instead of",
+              "                // staying on Loading forever.",
+              "                if (result == com.github.tvbox.osc.api.ApiConfig.LiveLoadResult.SUPERSEDED) {",
+              "                    if (homeUiGen != homeLiveUiGeneration) return;",
+              "                    finish();",
+              "                    return;",
+              "                }",
+          ]))
+          anchor = "\n".join([
+              "                        if (isFinishing() || isDestroyed()) return;",
+              "                        LivePlayActivity.this.showSuccess();",
+          ])
+          assert t.count(anchor) == 1, "LivePlayActivity Runnable guard anchor not found"
+          t = t.replace(anchor, "\n".join([
+              "                        if (isFinishing() || isDestroyed() || homeUiGen != homeLiveUiGeneration) return;",
+              "                        LivePlayActivity.this.showSuccess();",
+          ]))
+          write(p, t)
+          print("LivePlayActivity: local load generation guards callback + Runnable")
+
+          # 8. LivePlayActivity.java: resolve a home-grid tap by group/channel NAME (round 3).
+          #    - Names are trim()ed before compare.
+          #    - If the names match nothing, do NOT fall back to the raw numeric indices (with the
+          #      v1.0.22 收藏 group at index 0 that could silently play a different channel).
+          #      Toast "频道已更新或不可用", post TYPE_HOME_LIVE_CHANGED so home refreshes, and
+          #      finish without playing.
+          #    - Duplicate names in one group are disambiguated by channelIndex ONLY when the
+          #      tapped list version (liveDataVersion in the bundle) still matches the current one;
+          #      if the version cannot be confirmed, refuse to play instead of picking a match.
+          #      (No duplicate names exist within a group in the current playlist — TxtSubscribe
+          #      merges same-name lines — so this branch is defensive only.)
+          #    - Legacy entries without names keep numeric indices, with bounds checks; out of
+          #      range falls back to the last played channel, itself bounds-checked (empty groups
+          #      or an empty list fall back to (0,0) only when the list is non-empty).
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/LivePlayActivity.java")
+          t = read(p)
+          anchor = "\n".join([
+              '            lastChannelGroupIndex = bundle.getInt("groupIndex", 0);',
+              '            lastLiveChannelIndex = bundle.getInt("channelIndex", 0);',
+          ])
+          assert t.count(anchor) == 1, "initLiveState() extras anchor not found"
+          resolve = "\n".join([
+              '            // HMTV v1.0.23 round 4: 首页点台按名字解析（trim 后比较）；找不到不回退旧下标，直接提示并退出，避免静默误播',
+              '            String homeGroupName = bundle.getString("groupName");',
+              '            String homeChannelName = bundle.getString("channelName");',
+              '            if (homeGroupName != null && homeChannelName != null) {',
+              '                homeGroupName = homeGroupName.trim();',
+              '                homeChannelName = homeChannelName.trim();',
+              '                int homeTapDataVersion = bundle.getInt("liveDataVersion", -1);',
+              '                boolean homeDataVersionOk = homeTapDataVersion >= 0 && homeTapDataVersion == com.github.tvbox.osc.api.ApiConfig.getLiveDataVersion();',
+              '                int homeFoundGroup = -1;',
+              '                int homeFoundChannel = -1;',
+              '                int homeFirstGroup = -1;',
+              '                int homeFirstChannel = -1;',
+              '                int homeMatchCount = 0;',
+              '                for (int gi = 0; gi < liveChannelGroupList.size(); gi++) {',
+              '                    com.github.tvbox.osc.bean.LiveChannelGroup g = liveChannelGroupList.get(gi);',
+              '                    if (g == null || g.getGroupName() == null || !homeGroupName.equals(g.getGroupName().trim()) || g.getLiveChannels() == null) continue;',
+              '                    for (int ci = 0; ci < g.getLiveChannels().size(); ci++) {',
+              '                        com.github.tvbox.osc.bean.LiveChannelItem it = g.getLiveChannels().get(ci);',
+              '                        if (it != null && it.getChannelName() != null && homeChannelName.equals(it.getChannelName().trim())) {',
+              '                            if (homeMatchCount == 0) { homeFirstGroup = gi; homeFirstChannel = ci; }',
+              '                            homeMatchCount++;',
+              '                            if (homeDataVersionOk && ci == lastLiveChannelIndex) { homeFoundGroup = gi; homeFoundChannel = ci; }',
+              '                        }',
+              '                    }',
+              '                }',
+              '                if (homeMatchCount == 0) {',
+              '                    android.widget.Toast.makeText(com.github.tvbox.osc.App.getInstance(), "频道已更新或不可用", android.widget.Toast.LENGTH_SHORT).show();',
+              '                    org.greenrobot.eventbus.EventBus.getDefault().post(new com.github.tvbox.osc.event.RefreshEvent(com.github.tvbox.osc.event.RefreshEvent.TYPE_HOME_LIVE_CHANGED));',
+              '                    finish();',
+              '                    return;',
+              '                }',
+              '                if (homeFoundGroup >= 0) {',
+              '                    lastChannelGroupIndex = homeFoundGroup;',
+              '                    lastLiveChannelIndex = homeFoundChannel;',
+              '                } else if (homeMatchCount == 1) {',
+              '                    lastChannelGroupIndex = homeFirstGroup;',
+              '                    lastLiveChannelIndex = homeFirstChannel;',
+              '                } else {',
+              '                    android.widget.Toast.makeText(com.github.tvbox.osc.App.getInstance(), "频道已更新或不可用", android.widget.Toast.LENGTH_SHORT).show();',
+              '                    org.greenrobot.eventbus.EventBus.getDefault().post(new com.github.tvbox.osc.event.RefreshEvent(com.github.tvbox.osc.event.RefreshEvent.TYPE_HOME_LIVE_CHANGED));',
+              '                    finish();',
+              '                    return;',
+              '                }',
+              '            } else {',
+              '                // 旧入口（无名字）：只校验下标范围；越界则按上次播放恢复（结果再做一次越界校验）',
+              '                boolean homeIndexOk = lastChannelGroupIndex >= 0 && lastChannelGroupIndex < liveChannelGroupList.size();',
+              '                if (homeIndexOk) {',
+              '                    com.github.tvbox.osc.bean.LiveChannelGroup g0 = liveChannelGroupList.get(lastChannelGroupIndex);',
+              '                    homeIndexOk = g0 != null && g0.getLiveChannels() != null && lastLiveChannelIndex >= 0 && lastLiveChannelIndex < g0.getLiveChannels().size();',
+              '                }',
+              '                if (!homeIndexOk) {',
+              '                    kotlin.Pair<Integer, Integer> homeLast = homeSafeLastChannel();',
+              '                    if (homeLast.getFirst() >= 0) {',
+              '                        lastChannelGroupIndex = homeLast.getFirst();',
+              '                        lastLiveChannelIndex = homeLast.getSecond();',
+              '                    }',
+              '                }',
+              '            }',
+          ])
+          t = t.replace(anchor, anchor + "\n" + resolve)
+          write(p, t)
+          print("LivePlayActivity: home tap resolved by group/channel name (round 3)")
+
+          # 8b. LivePlayActivity.java: one bounds-checked last-channel restore for both
+          #     no-name entries (round 4, P1-3). The inner else (Bundle present, no names)
+          #     and the outer else (no extras — the cold-start auto-enter path) used to have
+          #     different coverage; the outer one was a bare findLiveLastChannel() call.
+          #     The Pair itself is never null (Kotlin non-null return) — only its two
+          #     values need checks. Falls back to (0,0) only when the list is non-empty AND
+          #     the first group actually has a channel; otherwise (-1,-1) (caller keeps
+          #     its current indices).
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/LivePlayActivity.java")
+          t = read(p)
+          anchor = "    private void initLiveState() {"
+          assert t.count(anchor) == 1, "initLiveState anchor not found"
+          helper = "\n".join([
+              "    // HMTV v1.0.23 round 4: bounds-checked last-channel restore, shared by both",
+              "    // no-name entries of initLiveState().",
+              "    private kotlin.Pair<Integer, Integer> homeSafeLastChannel() {",
+              "        kotlin.Pair<Integer, Integer> lastChannel = com.github.tvbox.osc.util.JavaUtil.findLiveLastChannel(liveChannelGroupList);",
+              "        Integer homeLastGObj = lastChannel.getFirst();",
+              "        Integer homeLastCObj = lastChannel.getSecond();",
+              "        int homeLastG = homeLastGObj == null ? -1 : homeLastGObj;",
+              "        int homeLastC = homeLastCObj == null ? -1 : homeLastCObj;",
+              "        if (homeLastG >= 0 && homeLastG < liveChannelGroupList.size()) {",
+              "            com.github.tvbox.osc.bean.LiveChannelGroup g1 = liveChannelGroupList.get(homeLastG);",
+              "            if (g1 != null && g1.getLiveChannels() != null && homeLastC >= 0 && homeLastC < g1.getLiveChannels().size()) {",
+              "                return new kotlin.Pair<>(homeLastG, homeLastC);",
+              "            }",
+              "        }",
+              "        if (!liveChannelGroupList.isEmpty()",
+              "                && liveChannelGroupList.get(0) != null",
+              "                && liveChannelGroupList.get(0).getLiveChannels() != null",
+              "                && !liveChannelGroupList.get(0).getLiveChannels().isEmpty()) {",
+              "            return new kotlin.Pair<>(0, 0);",
+              "        }",
+              "        return new kotlin.Pair<>(-1, -1);",
+              "    }",
+              "",
+          ])
+          t = t.replace(anchor, helper + anchor)
+          anchor = "\n".join([
+              "        } else {",
+              "            Pair<Integer, Integer> lastChannel = JavaUtil.findLiveLastChannel(liveChannelGroupList);",
+              "            lastChannelGroupIndex = lastChannel.getFirst();",
+              "            lastLiveChannelIndex = lastChannel.getSecond();",
+              "        }",
+          ])
+          assert t.count(anchor) == 1, "initLiveState() outer else anchor not found"
+          t = t.replace(anchor, "\n".join([
+              "        } else {",
+              "            kotlin.Pair<Integer, Integer> homeLast = homeSafeLastChannel();",
+              "            if (homeLast.getFirst() >= 0) {",
+              "                lastChannelGroupIndex = homeLast.getFirst();",
+              "                lastLiveChannelIndex = homeLast.getSecond();",
+              "            }",
+              "        }",
+          ]))
+          write(p, t)
+          print("LivePlayActivity: last-channel restore unified (round 4)")
+
+          # 9b. LivePlayActivity.java: final index check in initLiveState() (round 5,
+          #     ChatGPT P0-4 / Gemini #3 — real crash vector). homeSafeLastChannel() can
+          #     return (-1,-1) and a stale index can survive the branches above; the
+          #     check must sit at the single convergence point, right before
+          #     livePlayerManager.init(), not in one branch. selectChannelGroup(-1)
+          #     would crash inside isNeedInputPassword (liveChannelGroupList.get(-1)).
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/LivePlayActivity.java")
+          t = read(p)
+          anchor = "        livePlayerManager.init(mVideoView);"
+          assert t.count(anchor) == 1, "LivePlayActivity livePlayerManager.init anchor not found"
+          t = t.replace(anchor, "\n".join([
+              "        // HMTV v1.0.23 round 5: final index check — never hand an invalid index",
+              "        // to selectChannelGroup() (it would crash in isNeedInputPassword).",
+              "        if (lastChannelGroupIndex < 0 || lastChannelGroupIndex >= liveChannelGroupList.size()) {",
+              "            android.widget.Toast.makeText(com.github.tvbox.osc.App.getInstance(), \"暂无可播放频道\", android.widget.Toast.LENGTH_SHORT).show();",
+              "            finish();",
+              "            return;",
+              "        }",
+              "        com.github.tvbox.osc.bean.LiveChannelGroup homeLastGroup = liveChannelGroupList.get(lastChannelGroupIndex);",
+              "        if (homeLastGroup == null || homeLastGroup.getLiveChannels() == null || lastLiveChannelIndex < 0 || lastLiveChannelIndex >= homeLastGroup.getLiveChannels().size()) {",
+              "            android.widget.Toast.makeText(com.github.tvbox.osc.App.getInstance(), \"暂无可播放频道\", android.widget.Toast.LENGTH_SHORT).show();",
+              "            finish();",
+              "            return;",
+              "        }",
+              "        livePlayerManager.init(mVideoView);",
+          ]))
+          write(p, t)
+          print("LivePlayActivity: final index check before livePlayerManager.init()")
+          print("v1.0.23 patch OK")
           PY
           grep -n "app_name\|app_source" app/src/main/res/values/strings.xml | head -3
           grep -n "app_name" app/src/main/res/values-zh/strings.xml
