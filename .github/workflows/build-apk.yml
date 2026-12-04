@@ -949,7 +949,7 @@ jobs:
 
           # ---------- 2. Settings by usage logic: hide the two VOD parent rows ----------
           # Parent row 1 holds llHomeShow + llHomeIcon; parent row 2 holds llHomeRec + llHomeNum.
-          # Hide the parent (removes the whole row + its empty space). Keep llApi/llHomeApi/llHomeLive/llSyncLine/llDebug.
+          # Hide the parent (removes the whole row + its empty space). Keep llApi/llHomeApi/llHomeLive/llDebug.
           p = pathlib.Path("app/src/main/res/layout/fragment_home.xml")
           t = read(p)
           parent = '''<LinearLayout
