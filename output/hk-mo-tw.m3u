@@ -125,6 +125,14 @@ http://38.64.72.148/hls/modn/list/4027/playlist.m3u8
 https://tv.jpower.cc.cd/yt/m_dhMSvUCIc
 #EXTINF:-1 group-title="台湾",東森美洲
 http://38.64.72.148/hls/modn/list/2015/playlist.m3u8
+#EXTINF:-1 group-title="台湾",東森財經新聞台
+https://tv.jpower.cc.cd/yt/1I2iq41Akmo
+#EXTINF:-1 group-title="台湾",寰宇新聞台
+https://tv.jpower.cc.cd/yt/bp6bO3lAIt0
+#EXTINF:-1 group-title="台湾",非凡新聞台
+https://tv.jpower.cc.cd/yt/eA6Aczd3FZM
+#EXTINF:-1 group-title="台湾",中天新聞台
+https://tv.jpower.cc.cd/yt/vr3XyVCR4T0
 #EXTINF:-1 group-title="国内",CCTV-1 综合
 http://74.91.26.218:82/live/cctv1hd.m3u8
 #EXTINF:-1 group-title="国内",CCTV-2 财经
