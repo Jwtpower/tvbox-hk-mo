@@ -61,6 +61,9 @@ VERIFIED = {
  "TVB亚洲武侠": ["https://tv.jpower.cc.cd/cdn6.cc.cd/163189/yzwx"],
  "NOW新闻台": ["https://tv.jpower.cc.cd/cdn.qd.je/163189/now"],
  "龙华电影": ["https://tv.jpower.cc.cd/cdn6.cc.cd/163189/lhdy"],
+ # Phoenix (2026-12-04, segment-probed 1920x1080 via relay).
+ "凤凰卫视中文台": ["https://tv.jpower.cc.cd/cdn6.cc.cd/163189/fhzw"],
+ "凤凰卫视资讯台": ["https://tv.jpower.cc.cd/cdn6.cc.cd/163189/fhzx"],
 }
 # Channels with NO China-reachable source yet (their only sources are on
 # dead-from-China domains: cdn6.cc.cd / cdn.qd.je / jdshipin / i-cable).
@@ -251,6 +254,18 @@ def main():
     import os
     os.makedirs("output", exist_ok=True)
     open("output/hk-mo.m3u","w",encoding="utf-8").write("\n".join(out)+"\n")
+    # Combined HK+TW+CN playlist (hk-mo-tw.m3u): the app loads only lives[0],
+    # so the config points at this single combined file. tw.m3u and cn.m3u
+    # are hand-maintained (not built here); just append their entries.
+    try:
+        combined = "\n".join(out) + "\n"
+        for extra in ("output/tw.m3u", "output/cn.m3u"):
+            extra_text = open(extra, encoding="utf-8").read()
+            combined += "\n".join(l for l in extra_text.splitlines() if not l.startswith("#EXTM3U")) + "\n"
+        open("output/hk-mo-tw.m3u","w",encoding="utf-8").write(combined)
+        print(f"COMBINED: hk-mo-tw.m3u written ({len(out)-1} hk-mo entries + tw + cn entries)", flush=True)
+    except Exception as e:
+        print(f"COMBINED skipped (tw.m3u/cn.m3u missing?): {e}", flush=True)
     final_names = sorted(set(n for n, _, _ in final))
     report={"generated_at": datetime.now(timezone.utc).isoformat(), "upstream_total": len(all_items), "hkmo_raw": len(hkmo), "hkmo_dedup": len(uniq), "ok": len(ok_items), "final_channels": len(final_names), "final_entries": len(final),
       "channels": [{"name":n,"sources":[{"url":it["url"],"src":it["src"],"check":r} for _,it,r in final if _==n]} for n in final_names],
