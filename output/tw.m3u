@@ -25,3 +25,9 @@ https://tv.jpower.cc.cd/yt/yeYC0mbSIOo
 https://tv.jpower.cc.cd/yt/V1p33hqPrUk
 #EXTINF:-1 group-title="台湾",中視新聞
 https://tv.jpower.cc.cd/yt/TCnaIE_SAtM
+#EXTINF:-1 group-title="台湾",華視綜合台
+http://38.64.72.148/hls/modn/list/2026/playlist.m3u8
+#EXTINF:-1 group-title="台湾",華視新聞資訊台
+http://38.64.72.148/hls/modn/list/4025/playlist.m3u8
+#EXTINF:-1 group-title="台湾",TVBS新聞台
+http://38.64.72.148/hls/modn/list/4027/playlist.m3u8
