@@ -1096,6 +1096,131 @@ jobs:
           write(p, t)
           print("activity_home: navCategory hidden")
           print("v1.0.21 patch OK")
+
+          # ================= v1.0.22: live favorites + adaptive orientation =================
+          # 1. activity_home.xml: show navCollect again (hidden in v1.0.17).
+          #    Sidebar becomes: 直播 (navHome) / 收藏 (navCollect) / 设置 (navSetting). navCategory stays hidden.
+          p = pathlib.Path("app/src/main/res/layout/activity_home.xml")
+          t = read(p)
+          old = '                android:id="@+id/navCollect"\n                android:visibility="gone"\n'
+          assert t.count(old) == 1, "navCollect gone line not found"
+          t = t.replace(old, '                android:id="@+id/navCollect"\n')
+          write(p, t)
+          print("activity_home: navCollect shown again")
+
+          # 2. HomeActivity.java: sidebar 收藏 (switchNav index 3) opens live TV instead of VOD CollectActivity.
+          #    Favorited live channels live in the live player's channel list as a "收藏" group.
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = read(p)
+          m = re.search(r'(if \(index == 3\) \{\n            jumpActivity\()CollectActivity\.class(\);)', t)
+          assert m, "switchNav(3) CollectActivity anchor not found"
+          t = t[:m.start()] + m.group(1) + "LivePlayActivity.class" + m.group(2) + t[m.end():]
+          write(p, t)
+          print("HomeActivity: switchNav(3) -> LivePlayActivity")
+
+          # 3. LivePlayActivity.java: live-channel favorites.
+          #    - Long-press a channel in the channel list to favorite / unfavorite (Hawk set "live_fav_channels", keyed by channel name).
+          #    - Favorited channels form a "收藏" group prepended to the group list (cloned items, reindexed so groupIndex/channelIndex still match list positions).
+          #    - The group is (re)built when the live list is loaded (entry / reload), so a fresh entry always shows the latest favorites.
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/LivePlayActivity.java")
+          t = read(p)
+          helpers = "\n".join([
+              "    // HMTV v1.0.22: 直播收藏",
+              "    private java.util.Set<String> getFavChannelNames() {",
+              "        java.util.Set<String> fav = Hawk.get(\"live_fav_channels\", new java.util.HashSet<String>());",
+              "        return fav == null ? new java.util.HashSet<String>() : fav;",
+              "    }",
+              "    private void reindexGroups() {",
+              "        for (int i = 0; i < liveChannelGroupList.size(); i++) {",
+              "            liveChannelGroupList.get(i).setGroupIndex(i);",
+              "        }",
+              "    }",
+              "    private void injectFavGroup() {",
+              "        for (int i = liveChannelGroupList.size() - 1; i >= 0; i--) {",
+              "            if (\"收藏\".equals(liveChannelGroupList.get(i).getGroupName())) {",
+              "                liveChannelGroupList.remove(i);",
+              "            }",
+              "        }",
+              "        java.util.Set<String> fav = getFavChannelNames();",
+              "        if (fav.isEmpty()) { reindexGroups(); return; }",
+              "        java.util.ArrayList<LiveChannelItem> favItems = new java.util.ArrayList<>();",
+              "        for (LiveChannelGroup g : liveChannelGroupList) {",
+              "            if (g == null || g.getLiveChannels() == null) continue;",
+              "            for (LiveChannelItem item : g.getLiveChannels()) {",
+              "                if (item == null || item.getChannelName() == null || item.getChannelUrls() == null) continue;",
+              "                if (!fav.contains(item.getChannelName())) continue;",
+              "                LiveChannelItem copy = new LiveChannelItem();",
+              "                copy.setChannelName(item.getChannelName());",
+              "                copy.setChannelNum(item.getChannelNum());",
+              "                if (item.getChannelSourceNames() != null) copy.setChannelSourceNames(new java.util.ArrayList<>(item.getChannelSourceNames()));",
+              "                copy.setChannelUrls(new java.util.ArrayList<>(item.getChannelUrls()));",
+              "                copy.setSourceIndex(item.getSourceIndex());",
+              "                copy.setChannelIndex(favItems.size());",
+              "                favItems.add(copy);",
+              "            }",
+              "        }",
+              "        if (!favItems.isEmpty()) {",
+              "            LiveChannelGroup favGroup = new LiveChannelGroup();",
+              "            favGroup.setGroupName(\"收藏\");",
+              "            favGroup.setLiveChannels(favItems);",
+              "            liveChannelGroupList.add(0, favGroup);",
+              "        }",
+              "        reindexGroups();",
+              "    }",
+              "    private boolean toggleFavChannel(String channelName) {",
+              "        java.util.Set<String> fav = getFavChannelNames();",
+              "        boolean added;",
+              "        if (fav.contains(channelName)) { fav.remove(channelName); added = false; }",
+              "        else { fav.add(channelName); added = true; }",
+              "        Hawk.put(\"live_fav_channels\", fav);",
+              "        return added;",
+              "    }",
+          ]) + "\n"
+          anchor = "    private void initLiveChannelList() {"
+          assert t.count(anchor) == 1, "initLiveChannelList anchor not found"
+          t = t.replace(anchor, helpers + anchor)
+          old_add = "            liveChannelGroupList.addAll(list);"
+          assert t.count(old_add) == 2, "addAll(list) count != 2"
+          t = t.replace(old_add, old_add + "\n            injectFavGroup();")
+          longclick = "\n".join([
+              "        // HMTV v1.0.22: 长按台名收藏 / 取消收藏",
+              "        liveChannelItemAdapter.setOnItemLongClickListener(new BaseQuickAdapter.OnItemLongClickListener() {",
+              "            @Override",
+              "            public boolean onItemLongClick(BaseQuickAdapter adapter, View view, int position) {",
+              "                LiveChannelItem item = (LiveChannelItem) adapter.getItem(position);",
+              "                if (item == null || item.getChannelName() == null) return true;",
+              "                boolean added = toggleFavChannel(item.getChannelName());",
+              "                Toast.makeText(App.getInstance(), added ? \"已收藏 \" + item.getChannelName() : \"已取消收藏 \" + item.getChannelName(), Toast.LENGTH_SHORT).show();",
+              "                return true;",
+              "            }",
+              "        });",
+          ]) + "\n"
+          click_anchor = "\n".join([
+              "        liveChannelItemAdapter.setOnItemClickListener(new BaseQuickAdapter.OnItemClickListener() {",
+              "            @Override",
+              "            public void onItemClick(BaseQuickAdapter adapter, View view, int position) {",
+              "                FastClickCheckUtil.check(view);",
+              "                clickLiveChannel(position);",
+              "            }",
+              "        });",
+          ]) + "\n"
+          assert t.count(click_anchor) == 1, "channel click listener anchor not found"
+          t = t.replace(click_anchor, click_anchor + longclick)
+          write(p, t)
+          print("LivePlayActivity: fav helpers + injectFavGroup + long-press toggle wired")
+
+          # 4. AndroidManifest.xml: adaptive orientation — Home/LivePlay/Play follow the device (sensor).
+          #    Opens in landscape, rotates to portrait (centered) when the phone is portrait. No longer locked to landscape.
+          p = pathlib.Path("app/src/main/AndroidManifest.xml")
+          t = read(p)
+          for name in ["HomeActivity", "LivePlayActivity", "PlayActivity"]:
+              pat = re.compile(r'(<activity[^>]*android:name="[^\"]*' + name + r'"[^>]*?android:screenOrientation=")sensorLandscape(")', re.S)
+              assert pat.search(t), f"orientation anchor for {name} not found"
+              t, n = pat.subn(r'\1sensor\2', t, count=1)
+              assert n == 1
+          write(p, t)
+          print("orientation: HomeActivity + LivePlayActivity + PlayActivity -> sensor (adaptive)")
+          print("v1.0.22 patch OK")
           PY
           grep -n "app_name\|app_source" app/src/main/res/values/strings.xml | head -3
           grep -n "app_name" app/src/main/res/values-zh/strings.xml
@@ -1178,7 +1303,7 @@ jobs:
             手机 + 电视通用：同一安装包，手机可竖屏浏览、横屏观看，电视遥控器操作。
             arm64 适用大多数新手机/电视盒子；armv7 适用老手机/老盒子。
             Built-in config: https://cfg.jpower.cc.cd/tvbox-config.json (Cloudflare custom domain; jsDelivr / fastly / gcore are automatic fallbacks)
-            Channels: 72 (21 HK/MO, 20 Taiwan incl. TVBS/SET/ETTV/CTV + EBC Finance/Global/USTV/CTi news via YouTube relay, 31 China incl. CCTV + BUPT provincial). Pure live TV: tap 手动刷新源 on the home screen to refresh sources.
+            Channels: 72 (21 HK/MO, 20 Taiwan incl. TVBS/SET/ETTV/CTV + EBC Finance/Global/USTV/CTi news via YouTube relay, 31 China incl. CCTV + BUPT provincial). Pure live TV: tap 手动刷新源 on the home screen to refresh sources. Live favorites: long-press a channel to favorite it; favorites appear as a 收藏 group at the top of the channel list (sidebar 收藏 opens live TV). Orientation follows the phone: landscape on open, portrait centered when the phone is portrait.
             Release build, fixed signing key — installs over previous HK-BOX/HMTV releases (v1.0.9 and earlier were debug-signed and must be uninstalled once before this version).
           files: |
             TVBoxOS/HMTV-arm64.apk
