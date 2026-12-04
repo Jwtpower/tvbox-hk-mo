@@ -451,6 +451,17 @@ jobs:
                         "https://cfg.jpower.cc.cd/tvbox-config.json", 1)
           write(p, t)
 
+          # BUILTIN_CONFIGS (ConfigManageActivity): the one visible config address.
+          # v1.0.19 bug: it was still workers.dev (slow/timeout from China, and NOT in
+          # CONFIG_MIRRORS so no fallback) — fresh install showed "拉取配置失败" +
+          # "本地缓存(未同步)" with only that one address. Point it at cfg too.
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/ConfigManageActivity.java")
+          t = read(p)
+          assert "tvbox-hkmo-live.jefferywutao.workers.dev/tvbox-config.json" in t
+          t = t.replace("https://tvbox-hkmo-live.jefferywutao.workers.dev/tvbox-config.json",
+                        "https://cfg.jpower.cc.cd/tvbox-config.json", 1)
+          write(p, t)
+
           p = pathlib.Path("app/src/main/res/values-zh/strings.xml")
           t = read(p)
           assert t.count('<string name="app_name">HK-BOX</string>') == 1
@@ -458,13 +469,15 @@ jobs:
           write(p, t)
           print("strings renamed to HMTV + cfg primary")
 
-          # ---------- 2. OkGoHelper: 30s -> 5s (fast failover) ----------
+          # ---------- 2. OkGoHelper: 30s -> 10s (fast failover, but not too fast) ----------
+          # 2026-12-04 15:5x: 5s was too aggressive — a first connect through the firewall
+          # can take >5s, so a healthy cfg mirror looked dead. 10s is the TVBox default.
           p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/util/OkGoHelper.java")
           t = read(p)
           assert t.count("DEFAULT_MILLISECONDS = 30000;") == 1, "OkGoHelper 30000 anchor"
-          t = t.replace("DEFAULT_MILLISECONDS = 30000;", "DEFAULT_MILLISECONDS = 5000;", 1)
+          t = t.replace("DEFAULT_MILLISECONDS = 30000;", "DEFAULT_MILLISECONDS = 10000;", 1)
           write(p, t)
-          print("OkGoHelper timeout 30000 -> 5000")
+          print("OkGoHelper timeout 30000 -> 10000")
 
           # ---------- 3. HawkConfig: sync-state keys ----------
           p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/util/HawkConfig.java")
@@ -1079,8 +1092,8 @@ jobs:
             HMTV — 港澳台+国内直播，开箱即用，无需登录、无需导入配置。开机秒开（本地缓存）、后台自动更新、启动直接进直播。
             手机 + 电视通用：同一安装包，手机可竖屏浏览、横屏观看，电视遥控器操作。
             arm64 适用大多数新手机/电视盒子；armv7 适用老手机/老盒子。
-            Built-in config: https://tvbox-hkmo-live.jefferywutao.workers.dev/tvbox-config.json (Cloudflare Worker; jsDelivr / fastly / gcore / raw are automatic fallbacks)
-            Channels: 36 (21 HK/MO incl. Phoenix Chinese + InfoNews, 15 Taiwan incl. TVBS/SET/ETTV/CTV news via YouTube relay). Restart the app to refresh sources — v1.0.16 always re-fetches config + playlists on restart.
+            Built-in config: https://cfg.jpower.cc.cd/tvbox-config.json (Cloudflare custom domain; jsDelivr / fastly / gcore are automatic fallbacks)
+            Channels: 72 (21 HK/MO, 20 Taiwan incl. TVBS/SET/ETTV/CTV + EBC Finance/Global/USTV/CTi news via YouTube relay, 31 China incl. CCTV + BUPT provincial). Restart the app to refresh sources.
             Release build, fixed signing key — installs over previous HK-BOX/HMTV releases (v1.0.9 and earlier were debug-signed and must be uninstalled once before this version).
           files: |
             TVBoxOS/HMTV-arm64.apk
