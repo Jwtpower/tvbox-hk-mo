@@ -405,3 +405,8 @@ P1：⑤ joinFlight 分支加 !force 判断（ChatGPT P1-1）；⑥ finishLiveLo
 9. 冷启动自动进直播（默认路径）：收藏分组出现；从收藏过的台点进去播对；直播页历史里换源后收藏分组还在。
 10. 中国大陆无 VPN 环境：72 个频道正确展示、抽样播放正常；其余 v1.0.21/v1.0.22 的验收项不变（侧栏收藏、长按收藏、竖屏自适应、手动刷新源）。
 11. 构建与安装：GitHub Actions Java 编译与 APK 构建成功、APK 能装、真机跑起来（本地只验补丁脚本，编译是 CI 的事）。
+
+### 构建 #23 失败与修复（2026-12-04 20:02–20:10）
+- #23（运行 47330636428，head 9fb4c68）1 分 51 秒失败，失败步骤 "Build arm64 APK"，补丁步骤本身已通过。6 个 javac 错误全在 LivePlayActivity.java，同一原因：补丁里新代码写了 `com.github.tvbox.osc.App.getInstance()`，但 App 类实际在 `com.github.tvbox.osc.base` 包（LivePlayActivity 第 32 行已 import `com.github.tvbox.osc.base.App`，上游代码都用 `App.getInstance()`）。受影响的 6 处：loadProxyLives 两处 Toast（网络错/空频道）、按名拒播两处、第五轮最终下标校验两处。
+- 修复：工作流文件里 6 处全改成 `App.getInstance()`（与上游写法一致）；本地在全新上游克隆（patchtest23k @ 4d41b03，已清理）重跑全链打印 `v1.0.23 patch OK`，打好补丁的 LivePlayActivity 里错误类名 0 处。教训：全限定类名要先在上游源码里核对包名，不能凭印象写；本地检测只跑补丁脚本不编译，类名错要靠 CI 才能发现。
+- 修复后重新提交，触发构建 #24。
