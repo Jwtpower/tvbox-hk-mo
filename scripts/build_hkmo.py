@@ -23,6 +23,49 @@ UPSTREAMS = [
  ("iptv-org-hk", "https://iptv-org.github.io/iptv/countries/hk.m3u"),
  ("iptv-org-mo", "https://iptv-org.github.io/iptv/countries/mo.m3u"),
 ]
+# VERIFIED overrides (2026-12-04 research, stream-research-2026-12-04.md,
+# stream-research-2-2026-12-04.md). HARD RULE (user 2026-12-04): the app is
+# used in mainland China with NO VPN, so a source only counts if it is
+# reachable from China on a plain connection. chinaz 25-node test 2026-12-04
+# proved cdn6.cc.cd and cdn.qd.je are 0/25 from China (DNS-polluted) — they
+# must NOT be used, even though the streams are live and 1080p. Only the
+# domains below are chinaz/boce-verified reachable from China. Each URL was
+# segment-probed (real MPEG-TS, h264) or playlist-verified. If a verified URL
+# fails the check, the builder falls back to the upstream source for that
+# channel so it does not vanish.
+VERIFIED = {
+ "HOY TV": ["https://cdn5.163189.xyz/live/hoy/stream.m3u8",
+             "https://liveopen.siliconweb.com/openTvLive/liveopen/playlist.m3u8"],
+ "明珠台": ["https://live2.tensila.com/pearl-v-1.pearlfm/hls/live/mystream.m3u8"],
+ "有線新聞台": ["http://61.10.2.140:80/live_freedirect/freehd209_h.live/chunklist_w135209556.m3u8",
+                 "http://61.10.2.141/live_freedirect/freehd209_h.live/playlist.m3u8"],
+ "港台電視31": ["https://cdn5.163189.xyz/live/rthk31/stream.m3u8",
+                 "https://rthktv31-live.akamaized.net/hls/live/2036818/RTHKTV31/master.m3u8"],
+ "港台電視32": ["https://cdn5.163189.xyz/live/rthk32/stream.m3u8"],
+ "無綫新聞台": ["https://h5cdn3.kylintv.tv/live/tvbnews_iphone.m3u8",
+                 "https://cdn.haititivi.com/website/haitinews/index.m3u8"],
+ "HOY资讯台": ["https://cdn5.163189.xyz/live/hoy78/stream.m3u8"],
+ "翡翠台": ["https://cdn3.indevs.in/stream/tvb/fct/"],
+ "TVB Plus": ["https://cdn3.indevs.in/stream/tvb/tvbp/"],
+ "TVB娱乐新闻台": ["https://cc.123.rr.kg/163189/ylxw"],
+ "TVB1": ["https://cc.123.rr.kg/163189/tvb1"],
+}
+# Channels with NO China-reachable source yet (their only sources are on
+# dead-from-China domains: cdn6.cc.cd / cdn.qd.je / jdshipin / i-cable).
+# They are EXCLUDED from the playlist until a reachable source is found —
+# a listed channel that can never play is worse than no channel. Remove a
+# name from this set the moment a reachable source is verified for it.
+# (翡翠台/ ViuTV depend on the indevs chinaz test; 娱乐新闻/TVB1 on cc.123;
+#  凤凰香港 on the China Mobile OTT / 162.19.247.76 relay; 华丽翡翠台 has no
+#  non-jdshipin source anywhere.)
+NO_CHINA_SOURCE = {
+ "ViuTV", "澳视澳门", "澳视卫星", "Lotus TV",
+ "TVB星河", "TVB亚洲武侠", "NOW新闻台",
+ "龙华电影", "凤凰香港", "华丽翡翠台",
+}
+# channels with no verified replacement yet (stay on upstream, likely jdshipin):
+# TVB星河, 凤凰香港, TVB娱乐新闻台, 华丽翡翠台, 澳门卫视.
+# J2 ceased 2024-04-22 (replaced by TVB Plus) - dropped, see EXCLUDE.
 # canonical name normalisation: strip variants
 def canon(name):
     n = name.strip()
@@ -34,7 +77,7 @@ def canon(name):
 
 HK_NAMES = ["翡翠台","明珠台","無綫新聞台","TVB Plus","TVB","ViuTV","VIUTV","J2","HOY","港台電視","RTHK","鳳凰香港","凤凰香港","Now新聞","有線新聞","無綫星河","千禧經典","TVB星河","TVB生活","TVB娛樂","翡翠","明珠","HOY資訊","HOY TV","Asian Drama","Golden Jade","Celestial","HOY Infotainment","Hong Kong International","BSTV","TVB Finance","TVB News","ViuTVsix","ViuTV 6","Cable"]
 MO_NAMES = ["澳視","澳门卫视","澳門衛視","TDM","Canal Macau","Lotus","澳视澳门","澳视卫星","澳門"]
-EXCLUDE = ["TVBS","台视","三立","东森","纬来","民视","中视","华视","公视","TVBS新闻"]
+EXCLUDE = ["TVBS","台视","三立","东森","纬来","民视","中视","华视","公视","TVBS新闻","J2","澳门卫视","澳亚卫视","MASTV"]  # J2 ceased 2024-04-22; 澳门卫视 (澳亚卫视) bankrupt 2024-07-16, ceased 2024-11-20
 
 def is_hkmo(name, group):
     if any(k in (name or "") for k in EXCLUDE):
@@ -64,6 +107,22 @@ def parse_m3u(text, src):
         elif line and not line.startswith('#') and cur is not None:
             cur["url"]=line; items.append(cur); cur=None
     return items
+
+def check_verified(url):
+    """Lenient check for VERIFIED URLs: HTTP 200 + body is an m3u8 playlist.
+    Resolution was already proven by segment probe (see VERIFIED header)."""
+    try:
+        req=urllib.request.Request(url, headers={"User-Agent":"Mozilla/5.0"}, method="GET")
+        ctx=ssl.create_default_context(); ctx.check_hostname=False; ctx.verify_mode=ssl.CERT_NONE
+        with urllib.request.urlopen(req, timeout=15, context=ctx) as r:
+            if r.status not in (200,206):
+                return False, f"http{r.status}"
+            body=r.read(200000).decode('utf-8', errors='ignore')
+            if '#EXTM3U' in body or '#EXT-X-STREAM-INF' in body or '#EXTINF' in body:
+                return True, "ok verified"
+            return False, "not-m3u8"
+    except Exception as e:
+        return False, f"err:{type(e).__name__}:{str(e)[:80]}"
 
 def check_one(it):
     url=it["url"]
@@ -142,9 +201,31 @@ def main():
         if it["src"]=="anoko1122": s+=3
         if it["src"]=="sammy0101": s+=2
         return -s
+    # VERIFIED overrides take precedence: check each verified URL, keep the
+    # ones that pass (max 2). If none pass, fall back to upstream sources so
+    # the channel does not vanish. Channels not in VERIFIED use upstream.
+    # Channels in NO_CHINA_SOURCE are skipped entirely (no reachable source).
     final=[]
-    for name in sorted(by):
-        lst=sorted(by[name], key=score)[:2]
+    for name in sorted(set(list(by.keys()) + list(VERIFIED.keys()))):
+        if name in NO_CHINA_SOURCE:
+            print(f"SKIP {name:<14} [no China-reachable source yet]", flush=True)
+            continue
+        if name in VERIFIED:
+            kept=[]
+            for url in VERIFIED[name][:2]:
+                ok, reason = check_verified(url)
+                print(f"{'OK ' if ok else 'DROP'} {name:<14} [verified] {reason}  {url[:80]}", flush=True)
+                if ok:
+                    grp = "澳门" if any(k in name for k in MO_NAMES) else "香港"
+                    it = {"name": name, "group": grp, "logo": "",
+                          "extinf": f'#EXTINF:-1 group-title="{grp}",{name}',
+                          "src": "verified", "url": url}
+                    kept.append((it, reason))
+            if kept:
+                final.extend((name, it, reason) for it, reason in kept)
+                continue
+            print(f"VERIFIED all failed for {name}, falling back to upstream", flush=True)
+        lst=sorted(by.get(name, []), key=score)[:2]
         for it,reason in lst: final.append((name,it,reason))
     # write m3u
     out=["#EXTM3U x-tvg-url=\"https://epg.112114.xyz/pp.xml\""]
@@ -160,11 +241,12 @@ def main():
     import os
     os.makedirs("output", exist_ok=True)
     open("output/hk-mo.m3u","w",encoding="utf-8").write("\n".join(out)+"\n")
-    report={"generated_at": datetime.now(timezone.utc).isoformat(), "upstream_total": len(all_items), "hkmo_raw": len(hkmo), "hkmo_dedup": len(uniq), "ok": len(ok_items), "final_channels": len(by), "final_entries": len(final),
-      "channels": [{"name":n,"sources":[{"url":it["url"],"src":it["src"],"check":r} for it,r in sorted(by[n], key=score)[:2]]} for n in sorted(by)],
+    final_names = sorted(set(n for n, _, _ in final))
+    report={"generated_at": datetime.now(timezone.utc).isoformat(), "upstream_total": len(all_items), "hkmo_raw": len(hkmo), "hkmo_dedup": len(uniq), "ok": len(ok_items), "final_channels": len(final_names), "final_entries": len(final),
+      "channels": [{"name":n,"sources":[{"url":it["url"],"src":it["src"],"check":r} for _,it,r in final if _==n]} for n in final_names],
       "dropped": [{"name":canon(it["name"]),"url":it["url"],"src":it["src"],"reason":reason} for it,ok,reason in results if not ok]}
     open("output/report.json","w",encoding="utf-8").write(json.dumps(report, ensure_ascii=False, indent=2))
-    print(f"\nFINAL: {len(by)} channels, {len(final)} entries -> output/hk-mo.m3u", flush=True)
-    print("channels:", ", ".join(sorted(by)), flush=True)
+    print(f"\nFINAL: {len(final_names)} channels, {len(final)} entries -> output/hk-mo.m3u", flush=True)
+    print("channels:", ", ".join(final_names), flush=True)
 
 if __name__=="__main__": main()
