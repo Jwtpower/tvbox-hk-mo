@@ -1,7 +1,17 @@
 #EXTM3U x-tvg-url="https://epg.112114.xyz/pp.xml"
-# NOTE: Taiwan direct HLS is thin. Only TVBS-Asia verified HD from this VM on 2026-12-03.
-# NOTE: pili-live-hdl / seb.sason entries below returned empty reply via this VM egress proxy - NOT proven dead, test on your TV/box.
-# NOTE: YouTube entries need a yt-dlp bridge (qist/livetv Docker) - TVBox cannot play youtube.com/watch directly.
-# NOTE: Only TVBS-Asia is verified from our network (2026-12-03, 1080p). Unverified Taiwan sources moved to tw-unverified.m3u - test before promoting.
 #EXTINF:-1 group-title="台湾",TVBS-Asia
 http://38.64.72.148/hls/modn/list/4005/playlist.m3u8
+#EXTINF:-1 group-title="台湾",民視新聞
+http://38.64.72.148/hls/modn/list/4012/playlist.m3u8
+#EXTINF:-1 group-title="台湾",台視新聞
+http://38.64.72.148/hls/modn/list/4013/playlist.m3u8
+#EXTINF:-1 group-title="台湾",東森超視
+http://38.64.72.148/hls/modn/list/2013/playlist.m3u8
+#EXTINF:-1 group-title="台湾",東森美洲
+http://38.64.72.148/hls/modn/list/2016/playlist.m3u8
+#EXTINF:-1 group-title="台湾",中旺電視
+http://38.64.72.148/hls/modn/list/4010/playlist.m3u8
+#EXTINF:-1 group-title="台湾",客家電視台
+https://tv.jpower.cc.cd/h5cul1yar48um3t.wcetv.com/hls/hakkatv.m3u8
+#EXTINF:-1 group-title="台湾",原住民族電視台
+https://tv.jpower.cc.cd/streamipcfapp.akamaized.net/live/_definst_/live_720/key_b1500.m3u8
