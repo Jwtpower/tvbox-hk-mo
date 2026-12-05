@@ -5870,6 +5870,417 @@ jobs:
           p.write_text(t)
           print("ApiConfig: fetchConfig onSuccess diag (v1.0.32 C4c)")
           print("v1.0.32 patch OK")
+          # ================= HMTV v1.0.33 (manual refresh wipes home, 2026-12-05) =================
+          #   用户真机证实(1.0.32): 打开 App 首页完整(分组+正在播放+网格); 点“手动刷新源”后
+          #   首页全空(同步时间更新到 17:23, 不再报“源地址为空”——配置地址修住了); 关掉重进,
+          #   首页又完整回来。所以启动路径、配置、台单都没问题, 毛病只在手动刷新这条路。
+          #   根因(代码可证): parseJson 每次加载都清共享台单列表(isFirst=true, 单配置
+          #   parseJson(apiUrl, json) 调 5 参版传 true, ApiConfig:882); 刷新成功后
+          #   1.0.30 的 reloadHomeLiveListForManualRefresh() 从占位组(http://127.0.0.1
+          #   代理组, ext 参数 Base64 解台单地址)或 Hawk LIVE_URL 找台单地址, 找不着就
+          #   直接返回、requestLiveList 永不调用, 真分组永不回填。1.0.31 B5 只保“刷新失败”
+          #   (getConfigLoadOk()==false)时重绘旧台单; 配置成功但台单没回来时, 状态还是旧
+          #   的 READY(既不 LOADING 也不 FAILED), B5 不触发, 复核直接掉到“频道加载失败”
+          #   Toast、首页一直空。
+          #   D1: 刷新重拉台单先用刚解析出的 lives[0].url(D1a 记到字段, D1b/D1c 在 parseJson
+          #   里写); 占位组扫描与 Hawk 只是后备。D2: 复核补“配置成功但列表空”的缺口, 再强
+          #   制重拉一次并重新复核。D3: Hawk 自愈(空地址回写默认)。D4: 诊断脱敏+限大小+
+          #   记最终来源与频道数。D5: 设置页加“诊断信息”行, App 内可看可复制(分区存储挡
+          #   住文件管理器进 data 目录, 用户拿不到诊断文件)。
+          # D1a: ApiConfig — 记本次解析出的台单地址(字段)。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          old = "    private static final String HMTV_DEFAULT_API_URL = \"https://cfg.jpower.cc.cd/tvbox-config.json\";"
+          assert t.count(old) == 1, "ApiConfig HMTV_DEFAULT_API_URL declaration not found"
+          new = "\n".join([
+              '    private static final String HMTV_DEFAULT_API_URL = "https://cfg.jpower.cc.cd/tvbox-config.json";',
+              '    // HMTV v1.0.33 D1: 本次解析出的台单地址(parseJson 里 lives[0].url 的原始',
+              '    // 地址, 未 Base64 包装)。刷新重拉台单时先用它; 占位组扫描/Hawk 只是后备,',
+              '    // 只靠它们找不着地址就直接返回、台单永不重拉。',
+              '    private static volatile String sLastConfigLiveUrl = null;',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ApiConfig: sLastConfigLiveUrl field (v1.0.33 D1)")
+          # D1b: ApiConfig.parseJson FongMi 分支(type 0, 明文 url)——记台单地址。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          old = "\n".join([
+              '                                Hawk.put(HawkConfig.LIVE_URL, url);',
+              '',
+              '                                // Final Live URL',
+              '                                liveURL_final = url;',
+          ])
+          assert t.count(old) == 1, "ApiConfig parseJson FongMi live URL block not found"
+          new = "\n".join([
+              '                                Hawk.put(HawkConfig.LIVE_URL, url);',
+              '',
+              '                                // Final Live URL',
+              '                                liveURL_final = url;',
+              '                                sLastConfigLiveUrl = url;',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ApiConfig: parseJson FongMi records live URL (v1.0.33 D1)")
+          # D1c: ApiConfig.parseJson proxy 分支(ext 参数解出的地址)——记台单地址。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          old = "\n".join([
+              '                        Hawk.put(HawkConfig.LIVE_URL, extUrlFix);',
+              '',
+              '                        // Final Live URL',
+              '                        liveURL_final = extUrlFix;',
+          ])
+          assert t.count(old) == 1, "ApiConfig parseJson proxy live URL block not found"
+          new = "\n".join([
+              '                        Hawk.put(HawkConfig.LIVE_URL, extUrlFix);',
+              '',
+              '                        // Final Live URL',
+              '                        liveURL_final = extUrlFix;',
+              '                        sLastConfigLiveUrl = extUrlFix;',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ApiConfig: parseJson proxy records live URL (v1.0.33 D1)")
+          # D1d: reloadHomeLiveListForManualRefresh — 先用刚解析出的地址(方法头)。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          old = "\n".join([
+              '    public static void reloadHomeLiveListForManualRefresh() {',
+              '        String liveUrl = null;',
+              '        try {',
+          ])
+          assert t.count(old) == 1, "ApiConfig reloadHomeLiveListForManualRefresh head not found"
+          new = "\n".join([
+              '    public static void reloadHomeLiveListForManualRefresh() {',
+              '        String liveUrl = null;',
+              '        // HMTV v1.0.33 D1: 先用本次解析出的台单地址(sLastConfigLiveUrl, 刚解析',
+              '        // 的配置里 lives[0].url)。占位组扫描只是后备, 只在字段为空时才跑。',
+              '        try { liveUrl = sLastConfigLiveUrl; } catch (Throwable ignored) {}',
+              '        if (liveUrl == null || liveUrl.trim().isEmpty()) {',
+              '        try {',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ApiConfig: reload uses parsed live URL first (v1.0.33 D1)")
+          # D1e: reloadHomeLiveListForManualRefresh — 合上 D1d 的 if(后备扫描结束)。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          old = "\n".join([
+              '        } catch (Throwable th) {',
+              '            th.printStackTrace();',
+              '        }',
+              '        if (liveUrl == null || liveUrl.isEmpty()) {',
+          ])
+          assert t.count(old) == 1, "ApiConfig reload scan catch + Hawk fallback not found"
+          new = "\n".join([
+              '        } catch (Throwable th) {',
+              '            th.printStackTrace();',
+              '        }',
+              '        }',
+              '        if (liveUrl == null || liveUrl.isEmpty()) {',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ApiConfig: reload fallback if closed (v1.0.33 D1)")
+          # D2a: HomeActivity — 缺口重试的状态字段。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = p.read_text()
+          old = "\n".join([
+              '    private int homeRefreshCheckCount = 0;',
+              '    private boolean homeRefreshRetried = false;',
+          ])
+          assert t.count(old) == 1, "HomeActivity refresh check fields not found"
+          new = "\n".join([
+              '    private int homeRefreshCheckCount = 0;',
+              '    private boolean homeRefreshRetried = false;',
+              '    // HMTV v1.0.33 D2: 刷新前内存里是否有真台单 + 缺口重试只补一次。parseJson',
+              '    // 每次加载都清共享列表(isFirst=true), 刷新后列表空不代表用户本来就没台单。',
+              '    private boolean homeRefreshHadRealList = false;',
+              '    private boolean homeRefreshGapRetried = false;',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("HomeActivity: refresh gap-retry fields (v1.0.33 D2)")
+          # D2b: HomeActivity 刷新点按处 —— 刷新前先记下内存里是否有真台单。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = p.read_text()
+          old = "\n".join([
+              '                    homeManualRefresh = true;',
+              '                    // HMTV v1.0.30: 清掉上次中断加载留下的 skipNextUpdate。refreshEmpty()',
+          ])
+          assert t.count(old) == 1, "HomeActivity manual refresh click not found"
+          new = "\n".join([
+              '                    homeManualRefresh = true;',
+              '                    // HMTV v1.0.33 D2: 刷新前先记下内存里是否有真台单(随后 parseJson',
+              '                    // 会清列表)。复核时配置成功但列表空, 且刷新前有台单, 说明是刷新把',
+              '                    // 台单弄丢了, 值得再强制重拉一次而不是直接报失败。',
+              '                    try { homeRefreshHadRealList = com.github.tvbox.osc.api.ApiConfig.hasRealLiveList(); } catch (Throwable ignored) { homeRefreshHadRealList = false; }',
+              '                    // HMTV v1.0.30: 清掉上次中断加载留下的 skipNextUpdate。refreshEmpty()',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("HomeActivity: capture pre-refresh real list (v1.0.33 D2)")
+          # D2c: HomeActivity 复核重发处 —— 缺口重试标志随复核周期复位。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = p.read_text()
+          old = "\n".join([
+              '                    homeRefreshCheckCount = 0;',
+              '                    homeRefreshRetried = false;',
+          ])
+          assert t.count(old) == 1, "HomeActivity refresh check reset not found"
+          new = "\n".join([
+              '                    homeRefreshCheckCount = 0;',
+              '                    homeRefreshRetried = false;',
+              '                    homeRefreshGapRetried = false;',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("HomeActivity: gap-retry flag reset (v1.0.33 D2)")
+          # D2d: HomeActivity 延时复核 —— 配置成功但列表空的缺口, 再强制重拉一次。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = p.read_text()
+          old = "\n".join([
+              '                if (homeLiveState == com.github.tvbox.osc.api.ApiConfig.LIVE_STATE_FAILED && !homeRefreshRetried) {',
+              '                    homeRefreshRetried = true;',
+              '                    try { com.github.tvbox.osc.api.ApiConfig.reloadHomeLiveListForManualRefresh(); } catch (Throwable ignored) {}',
+              '                    mHandler.postDelayed(homeRefreshCheckRunnable, 2000);',
+              '                    return;',
+              '                }',
+              '                // 仍无真台单: 失败已重试过、或加载超过约 7.5 秒未落定。报失败; 若加载',
+          ])
+          assert t.count(old) == 1, "HomeActivity refresh check FAILED retry not found"
+          new = "\n".join([
+              '                if (homeLiveState == com.github.tvbox.osc.api.ApiConfig.LIVE_STATE_FAILED && !homeRefreshRetried) {',
+              '                    homeRefreshRetried = true;',
+              '                    try { com.github.tvbox.osc.api.ApiConfig.reloadHomeLiveListForManualRefresh(); } catch (Throwable ignored) {}',
+              '                    mHandler.postDelayed(homeRefreshCheckRunnable, 2000);',
+              '                    return;',
+              '                }',
+              '                // HMTV v1.0.33 D2: 配置成功但列表空的缺口。parseJson 每次加载都清共享',
+              '                // 列表(isFirst=true), 若重拉台单没跑起来(地址找不着直接返回), 状态仍是',
+              '                // 旧的 READY, 既不 LOADING 也不 FAILED, 上面两条都不触发, 直接掉到',
+              '                // 失败 Toast、首页一直空。刷新前有真台单时再强制重拉一次(D1 已保证地址',
+              '                // 取自刚解析的配置), 重新复核; 只补一次。注意: 旧列表已被 parseJson 清',
+              '                // 掉, 这里没有可“重绘”的旧台单, 只能靠重拉台单把它拉回来, 绝不能在列表',
+              '                // 空时报“已刷新”。',
+              '                if (homeRefreshHadRealList && !homeRefreshGapRetried) {',
+              '                    homeRefreshGapRetried = true;',
+              '                    try { com.github.tvbox.osc.api.ApiConfig.reloadHomeLiveListForManualRefresh(); } catch (Throwable ignored) {}',
+              '                    mHandler.postDelayed(homeRefreshCheckRunnable, 2000);',
+              '                    return;',
+              '                }',
+              '                // 仍无真台单: 失败已重试过、或加载超过约 7.5 秒未落定。报失败; 若加载',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("HomeActivity: refresh gap retry (v1.0.33 D2)")
+          # D3: ApiConfig.resolveApiUrl — 空地址回写进 Hawk, 自愈毒化的 ""。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          old = "\n".join([
+              '        if (apiUrl == null || apiUrl.trim().isEmpty()) {',
+              '            apiUrl = HMTV_DEFAULT_API_URL;',
+              '        }',
+              '        return apiUrl;',
+          ])
+          assert t.count(old) == 1, "ApiConfig resolveApiUrl empty fallback not found"
+          new = "\n".join([
+              '        if (apiUrl == null || apiUrl.trim().isEmpty()) {',
+              '            apiUrl = HMTV_DEFAULT_API_URL;',
+              '            // HMTV v1.0.33 D3: 状态自愈 —— 空地址回写进 Hawk, 洗掉毒化的 ""。',
+              '            // 否则 Hawk.API_URL 永久是 "", 设置框预填空白、直读 Hawk 的代码仍拿空串。',
+              '            try { Hawk.put(HawkConfig.API_URL, HMTV_DEFAULT_API_URL); } catch (Throwable ignored) {}',
+              '        }',
+              '        return apiUrl;',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ApiConfig: resolveApiUrl self-heals Hawk (v1.0.33 D3)")
+          # D4a: ApiConfig — 诊断 URL 脱敏 helper。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          old = '    private void writeConfigDiag(String resolvedUrl, String outcome) {'
+          assert t.count(old) == 1, "ApiConfig writeConfigDiag signature not found"
+          new = "\n".join([
+              '    // HMTV v1.0.33 D4: 诊断 URL 脱敏。token=/auth= 参数值写进文件会泄漏凭证, 记成 ***。',
+              '    private static String redactDiagUrl(String u) {',
+              '        if (u == null) return null;',
+              '        String out = u;',
+              '        try {',
+              '            for (String key : new String[]{"token=", "auth="}) {',
+              '                int qi = out.indexOf("?" + key);',
+              '                if (qi < 0) qi = out.indexOf("&" + key);',
+              '                if (qi >= 0) {',
+              '                    int v = qi + 1 + key.length();',
+              '                    int e = out.indexOf("&", v);',
+              '                    if (e < 0) e = out.length();',
+              '                    out = out.substring(0, v) + "***" + out.substring(e);',
+              '                }',
+              '            }',
+              '        } catch (Throwable ignored) {}',
+              '        return out;',
+              '    }',
+              '    private void writeConfigDiag(String resolvedUrl, String outcome) {',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ApiConfig: redactDiagUrl helper (v1.0.33 D4)")
+          # D4b: ApiConfig.writeConfigDiag — 启用配置地址脱敏。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          old = '                    cfgInfo = "enabled=" + enabled.size() + " first=" + (a == null ? "null" : (a.isEmpty() ? "EMPTY" : a));'
+          assert t.count(old) == 1, "ApiConfig writeConfigDiag cfgInfo not found"
+          new = '                    cfgInfo = "enabled=" + enabled.size() + " first=" + (a == null ? "null" : (a.isEmpty() ? "EMPTY" : redactDiagUrl(a)));'
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ApiConfig: diag cfgInfo redacted (v1.0.33 D4)")
+          # D4c: ApiConfig.writeConfigDiag — 行内地址脱敏 + 记最终来源与频道数。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          old = "\n".join([
+              '            String line = "HMTV-config-diag " + new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(new java.util.Date())',
+              '                    + " resolved=" + (resolvedUrl == null || resolvedUrl.isEmpty() ? "EMPTY" : resolvedUrl)',
+              '                    + " hawk_api_url=" + rawHawk',
+              '                    + " " + cfgInfo',
+              '                    + " outcome=" + outcome;',
+          ])
+          assert t.count(old) == 1, "ApiConfig writeConfigDiag line build not found"
+          new = "\n".join([
+              '            String line = "HMTV-config-diag " + new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(new java.util.Date())',
+              '                    + " resolved=" + (resolvedUrl == null || resolvedUrl.isEmpty() ? "EMPTY" : redactDiagUrl(resolvedUrl))',
+              '                    + " hawk_api_url=" + redactDiagUrl(rawHawk)',
+              '                    + " " + cfgInfo',
+              '                    + " outcome=" + outcome;',
+              '            // HMTV v1.0.33 D4: 记最终来源(网络/缓存/无)与当时共享列表里的频道数。',
+              '            // success=网络拉取成功; 带 cache-ok=用了缓存; fetch/parse-failed=都没拿到。',
+              '            String diagSrc = "unknown";',
+              '            if ("success".equals(outcome)) diagSrc = "network";',
+              '            else if (outcome != null && outcome.contains("cache-ok")) diagSrc = "cache";',
+              '            else if ("fetch-failed".equals(outcome) || "parse-failed".equals(outcome)) diagSrc = "none";',
+              '            int diagChannels = -1;',
+              '            try {',
+              '                java.util.List<com.github.tvbox.osc.bean.LiveChannelGroup> diagGroups = getChannelGroupList();',
+              '                diagChannels = 0;',
+              '                if (diagGroups != null) {',
+              '                    for (com.github.tvbox.osc.bean.LiveChannelGroup dg : diagGroups) {',
+              '                        if (dg != null && dg.getLiveChannels() != null) diagChannels += dg.getLiveChannels().size();',
+              '                    }',
+              '                }',
+              '            } catch (Throwable ignored) {}',
+              '            line = line + " src=" + diagSrc + " channels=" + diagChannels;',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ApiConfig: diag final source + channels (v1.0.33 D4)")
+          # D4d: ApiConfig.writeConfigDiag — 文件限大小, 超 128KB 从头重写。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          old = "\n".join([
+              '            java.io.File f = new java.io.File(App.getInstance().getFilesDir(), "HMTV-config-diag.txt");',
+              '            java.io.FileOutputStream fos = new java.io.FileOutputStream(f, true);',
+          ])
+          assert t.count(old) == 1, "ApiConfig writeConfigDiag file append not found"
+          new = "\n".join([
+              '            java.io.File f = new java.io.File(App.getInstance().getFilesDir(), "HMTV-config-diag.txt");',
+              '            // HMTV v1.0.33 D4: 诊断文件限大小 —— 超过 128KB 就删掉从头重写, 免得无限膨胀。',
+              '            try { if (f.exists() && f.length() > 128L * 1024L) f.delete(); } catch (Throwable ignored) {}',
+              '            java.io.FileOutputStream fos = new java.io.FileOutputStream(f, true);',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ApiConfig: diag file size cap (v1.0.33 D4)")
+          # D5a: SettingActivity — 设置页加“诊断信息”行(5 行下面, 不动样稿版式)。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/SettingActivity.java")
+          t = p.read_text()
+          old = '        addSettingRow(root, "版本", "纯直播版", getVersionText());'
+          assert t.count(old) == 1, "SettingActivity version row not found"
+          new = "\n".join([
+              '        addSettingRow(root, "版本", "纯直播版", getVersionText());',
+              '        // HMTV v1.0.33 D5: 诊断信息行 —— Android 11+ 分区存储挡住文件管理器进别的',
+              '        // App 的 data 目录, 用户拿不到 HMTV-config-diag.txt。加在 5 行下面, 不动',
+              '        // 样稿的 5 行版式; 点开对话框显示诊断全文, 底部“复制”进剪贴板。',
+              '        android.widget.LinearLayout diagRow = addSettingRow(root, "诊断信息", "查看配置加载诊断记录", "查看");',
+              '        try {',
+              '            diagRow.setClickable(true);',
+              '            diagRow.setOnClickListener(new android.view.View.OnClickListener() {',
+              '                @Override',
+              '                public void onClick(android.view.View v) {',
+              '                    try { showDiagDialog(); } catch (Throwable ignored) {}',
+              '                }',
+              '            });',
+              '        } catch (Throwable ignored) {}',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("SettingActivity: diag row (v1.0.33 D5)")
+          # D5b: SettingActivity — 诊断对话框 + 读文件(系统 AlertDialog, 不引新布局)。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/SettingActivity.java")
+          t = p.read_text()
+          old = "\n".join([
+              '        return row;',
+              '    }',
+          ])
+          assert t.count(old) == 1, "SettingActivity addSettingRow end not found"
+          new = "\n".join([
+              '        return row;',
+              '    }',
+              '',
+              '    // HMTV v1.0.33 D5: 诊断对话框 —— 系统 AlertDialog + ScrollView + TextView,',
+              '    // 不引新布局、不加新 R.id; 读不到文件显示“暂无诊断记录”; “复制”进剪贴板。',
+              '    private void showDiagDialog() {',
+              '        try {',
+              '            final String text = readDiagText();',
+              '            final String show = (text == null || text.isEmpty()) ? "暂无诊断记录" : text;',
+              '            android.widget.TextView tv = new android.widget.TextView(this.mContext);',
+              '            tv.setText(show);',
+              '            tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13);',
+              '            tv.setTextColor(0xFFF4F4F5);',
+              '            int pad = dp(16);',
+              '            tv.setPadding(pad, pad, pad, pad);',
+              '            android.widget.ScrollView sv = new android.widget.ScrollView(this.mContext);',
+              '            sv.addView(tv);',
+              '            android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, dp(400));',
+              '            sv.setLayoutParams(lp);',
+              '            new android.app.AlertDialog.Builder(SettingActivity.this)',
+              '                    .setTitle("诊断信息")',
+              '                    .setView(sv)',
+              '                    .setPositiveButton("复制", new android.content.DialogInterface.OnClickListener() {',
+              '                        @Override',
+              '                        public void onClick(android.content.DialogInterface dialog, int which) {',
+              '                            try {',
+              '                                android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(android.content.Context.CLIPBOARD_SERVICE);',
+              '                                if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("HMTV诊断", show));',
+              '                                android.widget.Toast.makeText(SettingActivity.this, "已复制", android.widget.Toast.LENGTH_SHORT).show();',
+              '                            } catch (Throwable ignored) {}',
+              '                        }',
+              '                    })',
+              '                    .setNegativeButton("关闭", null)',
+              '                    .show();',
+              '        } catch (Throwable ignored) {}',
+              '    }',
+              '    private String readDiagText() {',
+              '        try {',
+              '            java.io.File f = new java.io.File(com.github.tvbox.osc.base.App.getInstance().getFilesDir(), "HMTV-config-diag.txt");',
+              '            if (f == null || !f.exists() || f.length() <= 0) return null;',
+              '            long len = f.length();',
+              '            if (len > 256L * 1024L) len = 256L * 1024L;',
+              '            byte[] buf = new byte[(int) len];',
+              '            java.io.FileInputStream fis = new java.io.FileInputStream(f);',
+              '            int n = 0;',
+              '            int r;',
+              '            while (n < buf.length && (r = fis.read(buf, n, buf.length - n)) > 0) n += r;',
+              '            try { fis.close(); } catch (Throwable ignored) {}',
+              '            return new String(buf, 0, n, "UTF-8");',
+              '        } catch (Throwable ignored) {',
+              '            return null;',
+              '        }',
+              '    }',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("SettingActivity: diag dialog (v1.0.33 D5)")
+          print("v1.0.33 patch OK")
           PY
           grep -n "app_name\|app_source" app/src/main/res/values/strings.xml | head -3
           grep -n "app_name" app/src/main/res/values-zh/strings.xml
@@ -5959,4 +6370,5 @@ jobs:
             TVBoxOS/HMTV-armv7.apk
           draft: false
           prerelease: false
+
 
