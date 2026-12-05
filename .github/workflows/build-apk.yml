@@ -5647,6 +5647,229 @@ jobs:
           p.write_text(t)
           print("SettingActivity: applyNewConfigApi helper (v1.0.31 B8)")
           print("v1.0.31 patch OK")
+          # ================= HMTV v1.0.32 (bulletproof, 2026-12-05) =================
+          #   1.0.31 的 B1 在用户真机（1.0.31，设置页 0 台、上次同步仍 15:01）上未修好
+          #   “源地址为空”。B1 的兜底依赖 HomeActivity.getRes() 取 R.string.app_source，
+          #   但静态 Resources 字段 res 只在 HomeActivity.init() 里赋值；配置加载若早于它，
+          #   getRes() 为 null，兜底抛异常被 try/catch 吞掉，地址仍为空。1.0.32 不再绕：
+          #   默认地址改写成 ApiConfig 里的 Java 字面量常量（不依赖 Resources/Hawk/
+          #   ConfigManager/生命周期），resolveApiUrl 永不返回空；loadConfig 再加纵深兜底，
+          #   “源地址为空”不可达；网络拉取/解析失败时退回磁盘缓存；并写诊断文件备查。
+          # C1: ApiConfig — 字面量常量 + resolveApiUrl 永不返回空。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          old = "\n".join([
+              '    private String resolveApiUrl() {',
+              '        String apiUrl = Hawk.get(HawkConfig.API_URL, HomeActivity.getRes().getString(R.string.app_source));',
+              '        List<ConfigBean> enabledConfigs = ConfigManager.getEnabledConfigs();',
+              '        if (!enabledConfigs.isEmpty()) {',
+              '            String cfgApi = enabledConfigs.get(0).apiUrl;',
+              '            if (cfgApi != null && !cfgApi.trim().isEmpty()) {',
+              '                apiUrl = cfgApi.trim();',
+              '            }',
+              '        }',
+              '        // HMTV v1.0.31: 永不返回空地址。syncLegacyApiUrl() 曾在无启用配置时把 "" 写进',
+              '        // Hawk，之后 Hawk.get(API_URL, 默认值) 读到 "" 而不是默认值，loadConfig 报',
+              '        // “源地址为空”，刷新后频道归零（2026-12-05 用户真机 1.0.30）。空地址一律',
+              '        // 退回内嵌默认值（cfg.jpower.cc.cd/tvbox-config.json）。',
+              '        if (apiUrl == null || apiUrl.trim().isEmpty()) {',
+              '            try { apiUrl = HomeActivity.getRes().getString(R.string.app_source); } catch (Throwable ignored) {}',
+              '            if (apiUrl == null) apiUrl = "";',
+              '        }',
+              '        return apiUrl;',
+              '    }',
+          ])
+          assert t.count(old) == 1, "ApiConfig resolveApiUrl (B1) not found"
+          new = "\n".join([
+              '    // HMTV v1.0.32: 内嵌默认配置地址（字面量）。1.0.31 的 B1 用 HomeActivity.getRes()',
+              '    // 取 R.string.app_source 做兜底，真机上仍报“源地址为空”——静态 Resources 字段 res',
+              '    // 只在 HomeActivity.init() 里赋值，配置加载若早于它就为 null，兜底抛异常被吞掉，',
+              '    // 地址仍为空。字面量不依赖 Resources/Hawk/ConfigManager/生命周期，永不为空。',
+              '    private static final String HMTV_DEFAULT_API_URL = "https://cfg.jpower.cc.cd/tvbox-config.json";',
+              '    private String resolveApiUrl() {',
+              '        String apiUrl = Hawk.get(HawkConfig.API_URL, HMTV_DEFAULT_API_URL);',
+              '        List<ConfigBean> enabledConfigs = ConfigManager.getEnabledConfigs();',
+              '        if (!enabledConfigs.isEmpty()) {',
+              '            String cfgApi = enabledConfigs.get(0).apiUrl;',
+              '            if (cfgApi != null && !cfgApi.trim().isEmpty()) {',
+              '                apiUrl = cfgApi.trim();',
+              '            }',
+              '        }',
+              '        if (apiUrl == null || apiUrl.trim().isEmpty()) {',
+              '            apiUrl = HMTV_DEFAULT_API_URL;',
+              '        }',
+              '        return apiUrl;',
+              '    }',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ApiConfig: resolveApiUrl hardcoded literal (v1.0.32 C1)")
+          # C2: ApiConfig.loadConfig — 纵深兜底 + 诊断。空地址直接用字面量，不再报“源地址为空”。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          old = "\n".join([
+              '        // Embedded Source : Update in Strings.xml if required',
+              '        final String apiUrl = resolveApiUrl();',
+              '        if (apiUrl.isEmpty()) {',
+              '            callback.error("源地址为空");',
+              '            return;',
+              '        }',
+          ])
+          assert t.count(old) == 1, "ApiConfig loadConfig empty check not found"
+          new = "\n".join([
+              '        // Embedded Source : Update in Strings.xml if required',
+              '        String apiUrl = resolveApiUrl();',
+              '        // HMTV v1.0.32: 纵深兜底。resolveApiUrl 已保证不返回空；此处若仍为空（任何',
+              '        // 意外路径），直接用内嵌字面量地址，绝不报“源地址为空”。该错误至此不可达。',
+              '        if (apiUrl == null || apiUrl.trim().isEmpty()) {',
+              '            apiUrl = HMTV_DEFAULT_API_URL;',
+              '        }',
+              '        writeConfigDiag(apiUrl, "loadConfig-start");',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ApiConfig: loadConfig never-empty + diag (v1.0.32 C2)")
+          # C4: ApiConfig.writeConfigDiag — 配置加载诊断（只写地址与结果，不写令牌/凭证）。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          old = "\n".join([
+              '    public void loadConfig(boolean useCache, LoadConfigCallback callback, Activity activity) {',
+          ])
+          assert t.count(old) == 1, "ApiConfig loadConfig signature not found"
+          new = "\n".join([
+              '    // HMTV v1.0.32: 配置加载诊断。每次加载写一行到 HMTV-config-diag.txt（files 目录），',
+              '    // 并打一条 Log。只记录解析出的地址、Hawk 原值、启用配置情况与加载结果，不写任何',
+              '    // 令牌/凭证。诊断本身绝不能打断加载，全程 try/catch。',
+              '    private void writeConfigDiag(String resolvedUrl, String outcome) {',
+              '        try {',
+              '            String rawHawk = "UNKNOWN";',
+              '            try {',
+              '                String v = Hawk.get(HawkConfig.API_URL, (String) null);',
+              '                if (v == null) rawHawk = "MISSING";',
+              '                else if (v.isEmpty()) rawHawk = "EMPTY";',
+              '                else rawHawk = v;',
+              '            } catch (Throwable th) { rawHawk = "UNKNOWN"; }',
+              '            String cfgInfo = "none";',
+              '            try {',
+              '                java.util.List<ConfigBean> enabled = ConfigManager.getEnabledConfigs();',
+              '                if (enabled != null && !enabled.isEmpty() && enabled.get(0) != null) {',
+              '                    String a = enabled.get(0).apiUrl;',
+              '                    cfgInfo = "enabled=" + enabled.size() + " first=" + (a == null ? "null" : (a.isEmpty() ? "EMPTY" : a));',
+              '                }',
+              '            } catch (Throwable th) { cfgInfo = "UNKNOWN"; }',
+              '            String line = "HMTV-config-diag " + new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(new java.util.Date())',
+              '                    + " resolved=" + (resolvedUrl == null || resolvedUrl.isEmpty() ? "EMPTY" : resolvedUrl)',
+              '                    + " hawk_api_url=" + rawHawk',
+              '                    + " " + cfgInfo',
+              '                    + " outcome=" + outcome;',
+              '            android.util.Log.i("HMTV", line);',
+              '            java.io.File f = new java.io.File(App.getInstance().getFilesDir(), "HMTV-config-diag.txt");',
+              '            java.io.FileOutputStream fos = new java.io.FileOutputStream(f, true);',
+              '            fos.write(line.getBytes("UTF-8"));',
+              '            fos.write(10);',
+              '            fos.flush();',
+              '            fos.close();',
+              '        } catch (Throwable ignored) { }',
+              '    }',
+              '',
+              '    public void loadConfig(boolean useCache, LoadConfigCallback callback, Activity activity) {',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ApiConfig: writeConfigDiag helper (v1.0.32 C4)")
+          # C3: ApiConfig.fetchConfig onSuccess — 新配置解析失败时退回磁盘缓存，保住旧台单。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          old = "\n".join([
+              '                            callback.success();',
+              '                        } catch (Throwable th) {',
+              '                            th.printStackTrace();',
+              '                            callback.error("解析配置失败");',
+              '                        }',
+          ])
+          assert t.count(old) == 1, "ApiConfig fetchConfig onSuccess parse-fail not found"
+          new = "\n".join([
+              '                            callback.success();',
+              '                        } catch (Throwable th) {',
+              '                            th.printStackTrace();',
+              '                            // HMTV v1.0.32: 新配置解析失败时退回磁盘缓存，保住旧台单。',
+              '                            if (cache.exists()) {',
+              '                                try {',
+              '                                    parseJson(apiUrl, cache);',
+              '                                    writeConfigDiag(apiUrl, "parse-failed-cache-ok");',
+              '                                    callback.success();',
+              '                                    return;',
+              '                                } catch (Throwable ignored) {',
+              '                                }',
+              '                            }',
+              '                            writeConfigDiag(apiUrl, "parse-failed");',
+              '                            callback.error("解析配置失败");',
+              '                        }',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ApiConfig: fetchConfig parse-fail cache fallback (v1.0.32 C3)")
+          # C4a: ApiConfig.fetchConfig onError — 缓存兜底成功时记诊断。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          old = "\n".join([
+              '                        if (cache.exists()) {',
+              '                            try {',
+              '                                parseJson(apiUrl, cache);',
+              '                                callback.success();',
+              '                                return;',
+              '                            } catch (Throwable th) {',
+              '                                th.printStackTrace();',
+              '                            }',
+              '                        }',
+          ])
+          assert t.count(old) == 1, "ApiConfig fetchConfig onError cache block not found"
+          new = "\n".join([
+              '                        if (cache.exists()) {',
+              '                            try {',
+              '                                parseJson(apiUrl, cache);',
+              '                                writeConfigDiag(apiUrl, "fetch-failed-cache-ok");',
+              '                                callback.success();',
+              '                                return;',
+              '                            } catch (Throwable th) {',
+              '                                th.printStackTrace();',
+              '                            }',
+              '                        }',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ApiConfig: fetchConfig onError cache diag (v1.0.32 C4a)")
+          # C4b: ApiConfig.fetchConfig onError — 最终拉取失败时记诊断。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          old = "\n".join([
+              '                        callback.error("拉取配置失败\\n" + (response.getException() != null ? response.getException().getMessage() : ""));',
+          ])
+          assert t.count(old) == 1, "ApiConfig fetchConfig onError final error not found"
+          new = "\n".join([
+              '                        writeConfigDiag(apiUrl, "fetch-failed");',
+              '                        callback.error("拉取配置失败\\n" + (response.getException() != null ? response.getException().getMessage() : ""));',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ApiConfig: fetchConfig onError final diag (v1.0.32 C4b)")
+          # C4c: ApiConfig.fetchConfig onSuccess — 拉取成功时记诊断。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          old = "\n".join([
+              '                            Hawk.put(HawkConfig.CONFIG_SYNC_TIME, System.currentTimeMillis());',
+              '                            callback.success();',
+          ])
+          assert t.count(old) == 1, "ApiConfig fetchConfig onSuccess sync-time not found"
+          new = "\n".join([
+              '                            Hawk.put(HawkConfig.CONFIG_SYNC_TIME, System.currentTimeMillis());',
+              '                            writeConfigDiag(apiUrl, "success");',
+              '                            callback.success();',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ApiConfig: fetchConfig onSuccess diag (v1.0.32 C4c)")
+          print("v1.0.32 patch OK")
           PY
           grep -n "app_name\|app_source" app/src/main/res/values/strings.xml | head -3
           grep -n "app_name" app/src/main/res/values-zh/strings.xml
