@@ -56,9 +56,10 @@ jobs:
           cfg_url = "https://tvbox-hkmo-live.jefferywutao.workers.dev/tvbox-config.json"
           # NOTE (2026-12-04): baked-in config is now the Cloudflare Worker
           # (custom domain tv.jpower.cc.cd works on the user's phone; the
-          # Worker serves config + playlists with no cache lag). jsDelivr /
-          # fastly / gcore / raw remain as automatic fallbacks (see
-          # CONFIG_MIRRORS below). Previously (v1.0.12-1.0.15) the baked-in
+          # Worker serves config + playlists with no cache lag). No automatic
+          # fallbacks remain (see CONFIG_MIRRORS below; v1.0.25r removed
+          # jsDelivr/fastly/gcore — their configs are stale and point at
+          # the old playlist). Previously (v1.0.12-1.0.15) the baked-in
           # URL was jsDelivr, which works on Telecom/WiFi but has a 12h
           # @main cache lag (needs a purge after every playlist change) and
           # is dead on China Mobile data.
@@ -2686,6 +2687,861 @@ jobs:
           write(p, t)
           print("LivePlayActivity: final index check before livePlayerManager.init()")
           print("v1.0.23 patch OK")
+
+          # ================= HMTV v1.0.25 (round 6, 2026-12-05) =================
+          # 五项修正（验收清单 HMTV-v1.0.25-验收清单-2026-12-05.md）：
+          #  A. 样稿对齐（A1-A8）：侧栏“直播”、红色大 pill、分组计数、选中高亮、正在播放条、
+          #     分组标题行、播放中标记、主区“首页”pill 与快捷按钮隐藏。
+          #  B. 台单版本戳与校验（B1-B5）：m3u 首行 #EXTM3U version="20261205"；拉到无戳/
+          #     更低版本拒绝覆盖；jsDelivr 移出 CONFIG_MIRRORS；首页状态行显示来源与同步时间。
+          #  C. 高亮（C1-C2）：分组 tab 只在分组列表变化时重建，平时只更新高亮；背景直接指定。
+          #  D. 主页配置地址迁移（E1/E2）：老用户 stored 主页配置若是旧地址（jsDelivr /
+          #     workers.dev），启动加载配置时自动迁移到 cfg 主地址。
+          #  E. 手动刷新源改成真正的触摸按钮（E3）：TvRecyclerView + OnItemListener 是电视
+          #     遥控导向，触屏点按不触发；改成 Button + setOnClickListener。
+          # 修订 v1.0.25r（2026-12-05，Gemini + ChatGPT 评审后，主代理逐项核对源码）：
+          #  R1 版本校验加基线/HMTV 限定/日期格式；R2 选中分组持久化；R3 fastly/gcore
+          #  移出镜像 + 迁移匹配放宽；R4 高亮改 state_selected；R5 播放中角标；R6 正在
+          #  播放条过期隐藏。评审说错的不修：签名已含台数；正在播放条监听已在；刷新重拉
+          #  已证实；计数逻辑已在。
+          # 约定与前五轮一致：10 格 YAML 缩进；Java 代码块用 "\n".join([...]) 的单引号
+          # Python 字符串拼（不用三引号，会丢缩进）；不新增 R.id；每步 assert 锚点计数。
+
+          # ---------- 0. strings.xml: 侧栏第一项 主页 -> 直播 (A1) ----------
+          # tvNavHome 只用 @string/nav_home（activity_home.xml），无 Java 引用；改两处 strings 即可。
+          p = pathlib.Path("app/src/main/res/values-zh/strings.xml")
+          t = p.read_text()
+          assert t.count('<string name="nav_home">主页</string>') == 1, "nav_home zh anchor not found"
+          t = t.replace('<string name="nav_home">主页</string>', '<string name="nav_home">直播</string>', 1)
+          p.write_text(t)
+          p = pathlib.Path("app/src/main/res/values/strings.xml")
+          t = p.read_text()
+          assert t.count('<string name="nav_home">Home</string>') == 1, "nav_home en anchor not found"
+          t = t.replace('<string name="nav_home">Home</string>', '<string name="nav_home">Live</string>', 1)
+          p.write_text(t)
+          print("strings: nav_home -> 直播 / Live")
+
+          # ---------- 1. ConfigManager: 老用户 stored 主页配置迁移 (D/E1) ----------
+          # 根因（用户 2026-12-05 10:44 截图证实）：老用户 stored 主页配置（★，home_config_id）
+          # 是 v1.0.12-1.0.15 时期的 jsDelivr 地址；v1.0.15 只迁移名叫“默认配置”的条目，
+          # v1.0.19/1.0.20 改 BUILTIN_CONFIGS 只补缺不改已有项，所以 ★ 一直停在旧地址，
+          # App 启动加载的就是它，台单永远是旧的——与网络无关。修法：loadConfig 入口处
+          # （步骤 2），若 ★ 主页配置（无 ★ 时为第一条启用配置）是已知旧地址，改写成
+          # cfg 主地址并保存；saveConfigs 会同步 Hawk API_URL；★ 标记（同一条目 id）
+          # 不动；其它与新地址重复的条目一并去掉（E2：管理页只留有效地址）。
+          # 不碰名叫“默认配置”的条目：那是自动播种的，v1.0.15 把它钉在 baked 地址
+          # （workers.dev）；动它会和 v1.0.15 每次 loadConfig 的回写打架（来回翻转）。
+          # 新装机只有“默认配置”一条，不受影响。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/util/ConfigManager.java")
+          t = read(p)
+          anchor = "\n".join([
+              '        ConfigBean bean = new ConfigBean("默认配置", legacyApi.trim());',
+              '        bean.liveUrl = legacyLive;',
+              '        bean.epgUrl = legacyEpg;',
+              '        list.add(bean);',
+              '        saveConfigs(list);',
+              '    }',
+          ])
+          assert t.count(anchor) == 1, "ConfigManager migrateFromLegacy tail anchor not found"
+          methods = "\n".join([
+              '',
+              '    // HMTV v1.0.25 (D): 老用户 stored 主页配置迁移。见上方步骤注释。',
+              '    public static void migrateLegacyHomeConfig() {',
+              '        List<ConfigBean> list = getConfigs();',
+              '        if (list.isEmpty()) return;',
+              '        String homeId = getHomeConfigId();',
+              '        ConfigBean home = null;',
+              '        for (ConfigBean cb : list) {',
+              '            if (cb != null && homeId != null && !homeId.isEmpty() && homeId.equals(cb.id)) { home = cb; break; }',
+              '        }',
+              '        if (home == null) {',
+              '            // 未设主页标记时，生效的“主页”就是第一条启用配置（home 优先排最前）。',
+              '            List<ConfigBean> enabled = getEnabledConfigs();',
+              '            if (enabled.isEmpty()) return;',
+              '            home = enabled.get(0);',
+              '        }',
+              '        if (home == null || home.apiUrl == null) return;',
+              '        // “默认配置”是自动播种的条目，归 v1.0.15 管（钉在 baked 地址），这里不动。',
+              '        if ("默认配置".equals(home.name)) return;',
+              '        if (!isLegacyHomeConfigUrl(home.apiUrl.trim())) return;',
+              '        String cfgUrl = "https://cfg.jpower.cc.cd/tvbox-config.json";',
+              '        home.apiUrl = cfgUrl;',
+              '        // 去掉其它与新地址重复的条目（保留主页这一条）。',
+              '        final ConfigBean homeCfg = home;',
+              '        list.removeIf(cb -> cb != null && cb != homeCfg && cb.apiUrl != null && cb.apiUrl.trim().equalsIgnoreCase(cfgUrl));',
+              '        saveConfigs(list);',
+              '    }',
+              '',
+              '    private static boolean isLegacyHomeConfigUrl(String url) {',
+              '        if (url == null) return false;',
+              '        String u = url.trim();',
+              '        if (u.equals("https://cdn.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/tvbox-config.json")) return true;',
+              '        if (u.equals("https://tvbox-hkmo-live.jefferywutao.workers.dev/tvbox-config.json")) return true;',
+              '        if (u.startsWith("https://cdn.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo") && u.endsWith("/tvbox-config.json")) return true;',
+              '        if (u.startsWith("https://fastly.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo") && u.endsWith("/tvbox-config.json")) return true;',
+              '        if (u.startsWith("https://gcore.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo") && u.endsWith("/tvbox-config.json")) return true;',
+              '        return false;',
+              '    }',
+          ])
+          t = t.replace(anchor, anchor + "\n" + methods)
+          write(p, t)
+          print("ConfigManager: migrateLegacyHomeConfig added")
+
+          # ---------- 2. ApiConfig.loadConfig: 启动加载配置时先迁移旧主页配置 (D/E1) ----------
+          # 放在 migrateFromLegacy() 之后、单/多配置分支之前，两条路都覆盖。迁移改的是
+          # stored 列表本身，之后 resolveApiUrl() 读到的就是 cfg，磁盘配置缓存按新地址
+          # 查（旧地址的缓存文件自然失效，不会把旧配置读回来）。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = read(p)
+          anchor = '        ConfigManager.migrateFromLegacy();'
+          assert t.count(anchor) == 1, "ApiConfig migrateFromLegacy anchor not found"
+          t = t.replace(anchor, anchor + "\n        ConfigManager.migrateLegacyHomeConfig();")
+          write(p, t)
+          print("ApiConfig: migrateLegacyHomeConfig called in loadConfig")
+
+          # ---------- 3. ApiConfig: 台单版本戳与校验 (B1/B2) ----------
+          # 台单首行已加戳（output/hk-mo-tw.m3u：#EXTM3U version="20261205"，仍以 #EXTM3U
+          # 开头，TxtSubscribe.parse 照常解析）。两处设防，任一处拦住都不静默降级：
+          #  (a) finishLiveLoad 提交前：无戳/版本更低 => valid=false => FAILED，旧台单保留，
+          #      首页显示“频道更新失败，当前显示上次加载的频道。点击重试。”（v1.0.23 已有文案）；
+          #  (b) fetchRawPlaylist 写缓存前：无戳/版本更低直接抛错，不写缓存文件。
+          # v1.0.25r (R1)：不再“没存过版本就全接受”——HMTV 地址哪怕新装机也须带合法戳
+          # （>= 最低支持版本 20261205），否则拒收；非 HMTV 地址（用户自加第三方源）
+          # 不校验。数字按 long 比。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = read(p)
+          # 3a. 版本解析/比较 helpers，插在 requestLiveList 之前。
+          anchor = '    public static void requestLiveList(final String liveUrl, final boolean force, final LiveLoadCallback cb) {'
+          assert t.count(anchor) == 1, "ApiConfig requestLiveList anchor not found"
+          helpers = "\n".join([
+              '    // HMTV v1.0.25r (R1): 台单版本戳 —— 只对 HMTV 地址强制校验；非 HMTV 地址',
+              '    // （用户自加的第三方源）不校验。HMTV 台单须带合法版本戳：8 位数字、合法日历',
+              '    // 日期，且 >= 最低支持版本 20261205，且 >= 已存版本（存过时）。无戳/过期/',
+              '    // 非法版本一律拒绝，不静默降级。数字按 long 比，非数字退回字符串比。',
+              '    private static final String LIVE_PLAYLIST_VERSION_KEY = "live_playlist_version";',
+              '    private static final String MIN_SUPPORTED_PLAYLIST_VERSION = "20261205";',
+              '    private static String parsePlaylistVersion(String m3u) {',
+              '        if (m3u == null) return "";',
+              '        int nl = m3u.indexOf("\\n");',
+              '        String first = nl == -1 ? m3u : m3u.substring(0, nl);',
+              '        String key = "version=";',
+              '        int i = first.indexOf(key);',
+              '        if (i == -1) return "";',
+              '        int s = i + key.length();',
+              '        if (s >= first.length() || first.charAt(s) != 34) return "";',
+              '        int j = first.indexOf(34, s + 1);',
+              '        if (j == -1) return "";',
+              '        return first.substring(s + 1, j);',
+              '    }',
+              '    private static boolean isHmtvPlaylistUrl(String url) {',
+              '        if (url == null) return false;',
+              '        String u = url.trim();',
+              '        if (u.contains("cfg.jpower.cc.cd/")) return true;',
+              '        if (u.contains("tvbox-hkmo-live.jefferywutao.workers.dev/")) return true;',
+              '        if (u.contains("cdn.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo")) return true;',
+              '        if (u.contains("fastly.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo")) return true;',
+              '        if (u.contains("gcore.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo")) return true;',
+              '        return false;',
+              '    }',
+              '    private static boolean isValidPlaylistVersionDate(String v) {',
+              '        if (v == null || v.length() != 8) return false;',
+              '        for (int i = 0; i < 8; i++) { if (!Character.isDigit(v.charAt(i))) return false; }',
+              '        int y = Integer.parseInt(v.substring(0, 4));',
+              '        int m = Integer.parseInt(v.substring(4, 6));',
+              '        int d = Integer.parseInt(v.substring(6, 8));',
+              '        if (m < 1 || m > 12) return false;',
+              '        int[] dim = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};',
+              '        int max = dim[m - 1];',
+              '        if (m == 2 && ((y % 4 == 0 && y % 100 != 0) || y % 400 == 0)) max = 29;',
+              '        return d >= 1 && d <= max;',
+              '    }',
+              '    private static int comparePlaylistVersion(String a, String b) {',
+              '        try { return Long.valueOf(a).compareTo(Long.valueOf(b)); }',
+              '        catch (Throwable th) { return a.compareTo(b); }',
+              '    }',
+              '    private static boolean isPlaylistVersionAcceptable(String m3u, String liveUrl) {',
+              '        if (!isHmtvPlaylistUrl(liveUrl)) return true;',
+              '        String v = parsePlaylistVersion(m3u);',
+              '        if (!isValidPlaylistVersionDate(v)) return false;',
+              '        if (comparePlaylistVersion(v, MIN_SUPPORTED_PLAYLIST_VERSION) < 0) return false;',
+              '        String stored = Hawk.get(LIVE_PLAYLIST_VERSION_KEY, "");',
+              '        if (stored != null && !stored.isEmpty() && isValidPlaylistVersionDate(stored) && comparePlaylistVersion(v, stored) < 0) return false;',
+              '        return true;',
+              '    }',
+              '',
+          ])
+          t = t.replace(anchor, helpers + anchor)
+          # 3b. finishLiveLoad：解析通过后、提交前，加版本门。
+          anchor = '                valid = isValidLiveJson(arr);'
+          assert t.count(anchor) == 1, "ApiConfig finishLiveLoad valid anchor not found"
+          t = t.replace(anchor, anchor + "\n" + "\n".join([
+              '                // HMTV v1.0.25r (R1): HMTV 地址无戳/过期/非法版本 => 不提交，旧台单保留，报 FAILED。',
+              '                if (valid && !isPlaylistVersionAcceptable(body, url)) valid = false;',
+          ]))
+          # 3c. finishLiveLoad：提交成功时记住这版台单的版本戳（只记非空值）。
+          anchor = "\n".join([
+              '            if (valid) {',
+              '                if (commitLiveList(arr)) {',
+              '                    liveLoadedUrl = url;',
+              '                    liveDataVersion++;',
+              '                    ok = true;',
+              '                }',
+              '            }',
+          ])
+          assert t.count(anchor) == 1, "ApiConfig finishLiveLoad commit anchor not found"
+          new = "\n".join([
+              '            if (valid) {',
+              '                if (commitLiveList(arr)) {',
+              '                    liveLoadedUrl = url;',
+              '                    liveDataVersion++;',
+              '                    // HMTV v1.0.25r (R1): 只记 HMTV 地址的合法版本戳；第三方源的版本不记，',
+              '                    // 免得它反过来卡住以后切回 HMTV 的台单。',
+              '                    String newVersion = parsePlaylistVersion(body);',
+              '                    if (newVersion != null && !newVersion.isEmpty() && isHmtvPlaylistUrl(url) && isValidPlaylistVersionDate(newVersion)) Hawk.put(LIVE_PLAYLIST_VERSION_KEY, newVersion);',
+              '                    ok = true;',
+              '                }',
+              '            }',
+          ])
+          t = t.replace(anchor, new, 1)
+          # 3d. fetchRawPlaylist：写缓存前加版本门（后台同步路径的第二道防线）。
+          anchor = "\n".join([
+              '                            String m3u = response.body();',
+              '                            if (m3u == null || !m3u.startsWith("#EXTM3U")) throw new RuntimeException("bad m3u");',
+              '                            int count = 0, idx = 0;',
+              '                            while ((idx = m3u.indexOf("#EXTINF", idx)) != -1) { count++; idx += 7; }',
+              '                            if (count < 10) throw new RuntimeException("too few channels");',
+          ])
+          assert t.count(anchor) == 1, "ApiConfig fetchRawPlaylist anchor not found"
+          new = "\n".join([
+              '                            String m3u = response.body();',
+              '                            if (m3u == null || !m3u.startsWith("#EXTM3U")) throw new RuntimeException("bad m3u");',
+              '                            // HMTV v1.0.25r (R1): HMTV 地址无戳/过期/非法版本的台单不写缓存。',
+              '                            if (!isPlaylistVersionAcceptable(m3u, liveUrl)) throw new RuntimeException("stale playlist version");',
+              '                            int count = 0, idx = 0;',
+              '                            while ((idx = m3u.indexOf("#EXTINF", idx)) != -1) { count++; idx += 7; }',
+              '                            if (count < 10) throw new RuntimeException("too few channels");',
+          ])
+          t = t.replace(anchor, new, 1)
+          write(p, t)
+          print("ApiConfig: playlist version check added")
+
+          # ---------- 4. ApiConfig: CONFIG_MIRRORS 去掉 jsDelivr/fastly/gcore (B4) ----------
+          # 三家 jsDelivr 系镜像的 tvbox-config.json 都是旧版、指向旧台单（curl 证实均为
+          # 90 行旧台单）；App 曾静默 fallback 到它们。版本戳（步骤 3）已能挡旧台单，但
+          # 镜像本身不再留：只剩 cfg。
+          # 注意：LIVES_PREFIX（jsDelivr 前缀）不动——它是 fetchRawConfig 替换旧前缀的
+          # 匹配 pattern，不是镜像入口。base 段的旧 mirrors 块已被 v1.0.17 步骤 4a
+          # 整体替换，这里只动 v1.0.17 写下的这一份。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = read(p)
+          anchor = '            {"https://cdn.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/tvbox-config.json", "https://cdn.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/", "jsDelivr"},'
+          assert t.count(anchor) == 1, "CONFIG_MIRRORS jsDelivr anchor not found"
+          t = t.replace(anchor + "\n", "", 1)
+          anchor = '            {"https://fastly.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/tvbox-config.json", "https://fastly.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/", "fastly"},'
+          assert t.count(anchor) == 1, "CONFIG_MIRRORS fastly anchor not found"
+          t = t.replace(anchor + "\n", "", 1)
+          anchor = '            {"https://gcore.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/tvbox-config.json", "https://gcore.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/", "gcore"}'
+          assert t.count(anchor) == 1, "CONFIG_MIRRORS gcore anchor not found"
+          t = t.replace(anchor + "\n", "", 1)
+          anchor = '    // then jsDelivr / fastly / gcore. GitHub raw + the workers subdomain removed:'
+          assert t.count(anchor) == 1, "CONFIG_MIRRORS comment anchor not found"
+          t = t.replace(anchor, '    // then nothing else (v1.0.25r: jsDelivr/fastly/gcore removed - their configs are stale; cfg only). GitHub raw + the workers subdomain removed:', 1)
+          write(p, t)
+          print("ApiConfig: jsDelivr/fastly/gcore removed from CONFIG_MIRRORS")
+
+          # ---------- 5. HomeActivity: switchNav 的分类横排（“首页”pill）改为 GONE (A7) ----------
+          # “首页”pill 就是 mGridViewCategory 这一行；switchNav(0)/(1) 两处把它设为 VISIBLE，
+          # 光改 XML 会被运行时覆盖。纯直播没有点播分类，这行没有内容可展示。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = read(p)
+          assert t.count("            mGridView.setVisibility(View.VISIBLE);") == 2, "switchNav mGridView VISIBLE count != 2"
+          t = t.replace("            mGridView.setVisibility(View.VISIBLE);", "            mGridView.setVisibility(View.GONE); // HMTV v1.0.25: pure live, no VOD category row")
+          write(p, t)
+          print("HomeActivity: switchNav category row -> GONE")
+
+          # ---------- 6. HomeActivity: 手动刷新源改成真正的触摸按钮 (E/E3；也是 A2 的红色大 pill) ----------
+          # TvRecyclerView + OnItemListener 是电视遥控导向：触屏点按不触发 onItemClick
+          # （用户 2026-12-05 10:40 报告点不了）。改成 Button + setOnClickListener，点后走
+          # 同一逻辑（重启首页、useCache=false 重拉当前主页配置 + 台单）。按钮复用
+          # mGridViewSource 的 LayoutParams（ConstraintLayout 约束一并复制），落在原来
+          # pill 的同一位置；原 TvRecyclerView 设为 GONE，adapter 保留（无害）。
+          # 注意：这里重拉的是当前主页配置——主页配置还是旧地址时拉回的仍是旧台单；
+          # 旧主页配置的迁移在 loadConfig 里做（步骤 1/2），E 不能替代 D。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = read(p)
+          anchor = "\n".join([
+              '        mGridViewSource.setOnItemListener(new TvRecyclerView.OnItemListener() {',
+              '            @Override',
+              '            public void onItemPreSelected(TvRecyclerView parent, View itemView, int position) {',
+              '            }',
+              '            @Override',
+              '            public void onItemSelected(TvRecyclerView parent, View itemView, int position) {',
+              '                itemView.setScaleX(1.03f);',
+              '                itemView.setScaleY(1.03f);',
+              '            }',
+              '            @Override',
+              '            public void onItemClick(TvRecyclerView parent, View itemView, int position) {',
+              '                // 手动刷新源：强制重新拉取配置（不用缓存），重进首页',
+              '                android.content.Intent intent = new android.content.Intent(HomeActivity.this, HomeActivity.class);',
+              '                intent.setFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK | android.content.Intent.FLAG_ACTIVITY_NEW_TASK);',
+              '                android.os.Bundle bundle = new android.os.Bundle();',
+              '                bundle.putBoolean("useCache", false);',
+              '                intent.putExtras(bundle);',
+              '                HomeActivity.this.startActivity(intent);',
+              '            }',
+              '        });',
+          ])
+          assert t.count(anchor) == 1, "HomeActivity manual-refresh listener anchor not found"
+          new = "\n".join([
+              '        // HMTV v1.0.25 (E/E3): TvRecyclerView + OnItemListener 是电视遥控导向，触屏点按',
+              '        // 不触发 onItemClick —— 改成真正的触摸按钮（红色大 pill，也是 A2 的样式）。',
+              '        // 点后走同一逻辑：重启首页，useCache=false 重拉当前主页配置 + 台单。',
+              '        mGridViewSource.setVisibility(android.view.View.GONE);',
+              '        android.widget.Button homeRefreshBtn = new android.widget.Button(this.mContext);',
+              '        homeRefreshBtn.setText("手动刷新源");',
+              '        homeRefreshBtn.setTextColor(getResources().getColor(R.color.color_FFFFFF));',
+              '        homeRefreshBtn.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18);',
+              '        homeRefreshBtn.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);',
+              '        android.graphics.drawable.GradientDrawable homeRefreshBg = new android.graphics.drawable.GradientDrawable();',
+              '        homeRefreshBg.setColor(getResources().getColor(R.color.color_theme));',
+              '        homeRefreshBg.setCornerRadius(AutoSizeUtils.dp2px(this.mContext, 24.0f));',
+              '        homeRefreshBtn.setBackground(homeRefreshBg);',
+              '        homeRefreshBtn.setPadding(AutoSizeUtils.dp2px(this.mContext, 24.0f), AutoSizeUtils.dp2px(this.mContext, 10.0f), AutoSizeUtils.dp2px(this.mContext, 24.0f), AutoSizeUtils.dp2px(this.mContext, 10.0f));',
+              '        homeRefreshBtn.setClickable(true);',
+              '        homeRefreshBtn.setFocusable(true);',
+              '        android.view.ViewGroup homeRefreshParent = (android.view.ViewGroup) mGridViewSource.getParent();',
+              '        if (homeRefreshParent != null) {',
+              '            android.view.ViewGroup.LayoutParams homeRefreshLp = mGridViewSource.getLayoutParams();',
+              '            if (homeRefreshLp instanceof androidx.constraintlayout.widget.ConstraintLayout.LayoutParams) {',
+              '                homeRefreshLp = new androidx.constraintlayout.widget.ConstraintLayout.LayoutParams((androidx.constraintlayout.widget.ConstraintLayout.LayoutParams) homeRefreshLp);',
+              '            }',
+              '            homeRefreshParent.addView(homeRefreshBtn, homeRefreshParent.indexOfChild(mGridViewSource), homeRefreshLp);',
+              '        }',
+              '        homeRefreshBtn.setOnClickListener(new android.view.View.OnClickListener() {',
+              '            @Override',
+              '            public void onClick(android.view.View v) {',
+              '                // 手动刷新源：强制重新拉取配置（不用缓存），重进首页',
+              '                android.content.Intent intent = new android.content.Intent(HomeActivity.this, HomeActivity.class);',
+              '                intent.setFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK | android.content.Intent.FLAG_ACTIVITY_NEW_TASK);',
+              '                android.os.Bundle bundle = new android.os.Bundle();',
+              '                bundle.putBoolean("useCache", false);',
+              '                intent.putExtras(bundle);',
+              '                HomeActivity.this.startActivity(intent);',
+              '            }',
+              '        });',
+          ])
+          t = t.replace(anchor, new, 1)
+          write(p, t)
+          print("HomeActivity: manual refresh -> touch Button")
+
+          # ---------- 7. fragment_user.xml: 快捷按钮整行（tvUserHome）隐藏 (A7) ----------
+          # 父容器 GONE 后，onFragmentResume 里对子项（tvSearch/tvSetting）的重显示也不再生效。
+          # 做法与 v1.0.21 的 2b 相同（在开标签后插 visibility）。
+          p = pathlib.Path("app/src/main/res/layout/fragment_user.xml")
+          t = read(p)
+          m = re.search(r'(<LinearLayout\n        android:id="@\+id/tvUserHome"\n)', t)
+          assert m, "fragment_user tvUserHome anchor not found"
+          t = t[:m.end()] + '        android:visibility="gone"\n' + t[m.end():]
+          write(p, t)
+          print("fragment_user: tvUserHome hidden")
+
+          # ---------- 8. UserFragment: 分组计数 + 高亮 + 正在播放 + 标题行 + 来源行 (A3-A6, B3, C1-C2) ----------
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/fragment/UserFragment.java")
+          t = read(p)
+          # 8a. 新增字段：tab 签名（分组列表变化才重建）、正在播放的分组/台名、三行新视图。
+          anchor = '    private long homeLastTapMs = 0;'
+          assert t.count(anchor) == 1, "UserFragment homeLastTapMs anchor not found"
+          t = t.replace(anchor, anchor + "\n" + "\n".join([
+              '    private String homeTabSignature = "";',
+              '    private String homeNowGroupName = null;',
+              '    private String homeNowChannelName = null;',
+              '    private android.widget.TextView homeNowPlayingView = null;',
+              '    private android.widget.TextView homeGroupTitleView = null;',
+              '    private android.widget.TextView homeSourceView = null;',
+              '    // HMTV v1.0.25r (R2): 选中分组持久化键 + 恢复标志（分组名是稳定标识，不存序号）。',
+              '    private static final String HOME_SELECTED_GROUP_KEY = "home_selected_group";',
+              '    private boolean homeGroupRestored = false;',
+          ]))
+          # 8b. setupHomeChannelGrid：创建三行新视图（代码创建，tag 去重，复用既有容器）。
+          #     顺序：正在播放条（tab 行之前）、分组标题行（网格之前）、台单来源行（末尾）。
+          anchor = "\n".join([
+              '                root.addView(homeStatusView, root.indexOfChild(tvHotListForGrid), sp);',
+              '            }',
+              '        }',
+              '        applyHomeGridSpanCount();',
+          ])
+          assert t.count(anchor) == 1, "UserFragment setupHomeChannelGrid status anchor not found"
+          new = "\n".join([
+              '                root.addView(homeStatusView, root.indexOfChild(tvHotListForGrid), sp);',
+              '            }',
+              '            // HMTV v1.0.25: 正在播放条 / 分组标题行 / 台单来源行（代码创建，tag 去重，复用既有容器）',
+              '            android.view.View existingNow = root.findViewWithTag("home_now_playing_view");',
+              '            if (existingNow instanceof android.widget.TextView) {',
+              '                homeNowPlayingView = (android.widget.TextView) existingNow;',
+              '            } else {',
+              '                homeNowPlayingView = new android.widget.TextView(mContext);',
+              '                homeNowPlayingView.setTag("home_now_playing_view");',
+              '                homeNowPlayingView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16);',
+              '                homeNowPlayingView.setGravity(android.view.Gravity.CENTER_VERTICAL);',
+              '                homeNowPlayingView.setPadding(homeDp(16), homeDp(10), homeDp(16), homeDp(10));',
+              '                homeNowPlayingView.setTextColor(getResources().getColor(R.color.color_FFFFFF));',
+              '                homeNowPlayingView.setVisibility(android.view.View.GONE);',
+              '                homeNowPlayingView.setOnClickListener(new android.view.View.OnClickListener() {',
+              '                    @Override',
+              '                    public void onClick(android.view.View v) {',
+              '                        playHomeNowChannel();',
+              '                    }',
+              '                });',
+              '                android.widget.LinearLayout.LayoutParams np = new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);',
+              '                np.topMargin = homeDp(4);',
+              '                np.bottomMargin = homeDp(4);',
+              '                root.addView(homeNowPlayingView, root.indexOfChild(homeTabScroll), np);',
+              '            }',
+              '            android.view.View existingTitle = root.findViewWithTag("home_group_title_view");',
+              '            if (existingTitle instanceof android.widget.TextView) {',
+              '                homeGroupTitleView = (android.widget.TextView) existingTitle;',
+              '            } else {',
+              '                homeGroupTitleView = new android.widget.TextView(mContext);',
+              '                homeGroupTitleView.setTag("home_group_title_view");',
+              '                homeGroupTitleView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18);',
+              '                homeGroupTitleView.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);',
+              '                homeGroupTitleView.setGravity(android.view.Gravity.CENTER_VERTICAL);',
+              '                homeGroupTitleView.setPadding(homeDp(16), homeDp(8), homeDp(16), homeDp(8));',
+              '                homeGroupTitleView.setTextColor(getResources().getColor(R.color.color_FFFFFF));',
+              '                homeGroupTitleView.setVisibility(android.view.View.GONE);',
+              '                android.widget.LinearLayout.LayoutParams tp = new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);',
+              '                tp.topMargin = homeDp(8);',
+              '                root.addView(homeGroupTitleView, root.indexOfChild(tvHotListForGrid), tp);',
+              '            }',
+              '            android.view.View existingSource = root.findViewWithTag("home_source_view");',
+              '            if (existingSource instanceof android.widget.TextView) {',
+              '                homeSourceView = (android.widget.TextView) existingSource;',
+              '            } else {',
+              '                homeSourceView = new android.widget.TextView(mContext);',
+              '                homeSourceView.setTag("home_source_view");',
+              '                homeSourceView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12);',
+              '                homeSourceView.setGravity(android.view.Gravity.CENTER);',
+              '                homeSourceView.setPadding(homeDp(16), homeDp(8), homeDp(16), homeDp(8));',
+              '                homeSourceView.setTextColor(getResources().getColor(R.color.color_FFFFFF_70));',
+              '                homeSourceView.setVisibility(android.view.View.GONE);',
+              '                android.widget.LinearLayout.LayoutParams sp2 = new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);',
+              '                root.addView(homeSourceView, sp2);',
+              '            }',
+              '        }',
+              '        applyHomeGridSpanCount();',
+          ])
+          t = t.replace(anchor, new, 1)
+          # 8c. buildHomeGroupTabs：tab 文字加计数（取该组实际台数）；只在分组列表
+          #     （名称/顺序/台数）变化时重建，平时只更新高亮（C2：刷新/重进不丢选中态）。
+          anchor = "\n".join([
+              '    private void buildHomeGroupTabs() {',
+              '        if (homeTabRow == null) return;',
+              '        homeTabRow.removeAllViews();',
+              '        for (com.github.tvbox.osc.bean.LiveChannelGroup g : homeDisplayGroups) {',
+              '            if (g == null || g.getGroupName() == null) continue;',
+              '            final String name = g.getGroupName().trim();',
+              '            android.widget.TextView tab = new android.widget.TextView(mContext);',
+              '            tab.setText(name);',
+              '            tab.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18);',
+              '            tab.setGravity(android.view.Gravity.CENTER);',
+              '            tab.setPadding(homeDp(12), homeDp(8), homeDp(12), homeDp(8));',
+              '            tab.setBackgroundResource(R.drawable.shape_user_home);',
+              '            tab.setClickable(true);',
+              '            tab.setFocusable(true);',
+              '            tab.setFocusableInTouchMode(false);',
+              '            tab.setTag(name);',
+              '            tab.setOnClickListener(new android.view.View.OnClickListener() {',
+              '                @Override',
+              '                public void onClick(android.view.View v) {',
+              '                    selectHomeGroup(name);',
+              '                }',
+              '            });',
+              '            android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);',
+              '            lp.setMargins(homeDp(6), 0, homeDp(6), 0);',
+              '            homeTabRow.addView(tab, lp);',
+              '        }',
+              '    }',
+          ])
+          assert t.count(anchor) == 1, "UserFragment buildHomeGroupTabs anchor not found"
+          new = "\n".join([
+              '    private void buildHomeGroupTabs() {',
+              '        if (homeTabRow == null) return;',
+              '        // HMTV v1.0.25: 分组列表（名称/顺序/台数）没变就不重建 —— 旧代码每次刷新',
+              '        // 都 removeAllViews 重建，焦点丢回第一个（香港），高亮看起来“不动”。',
+              '        StringBuilder homeSig = new StringBuilder();',
+              '        for (com.github.tvbox.osc.bean.LiveChannelGroup g : homeDisplayGroups) {',
+              '            if (g == null || g.getGroupName() == null) continue;',
+              '            if (homeSig.length() > 0) homeSig.append("|");',
+              '            homeSig.append(g.getGroupName().trim());',
+              '            homeSig.append(":");',
+              '            homeSig.append(g.getLiveChannels() == null ? 0 : g.getLiveChannels().size());',
+              '        }',
+              '        String sig = homeSig.toString();',
+              '        if (sig.equals(homeTabSignature) && homeTabRow.getChildCount() > 0) return;',
+              '        homeTabSignature = sig;',
+              '        homeTabRow.removeAllViews();',
+              '        for (com.github.tvbox.osc.bean.LiveChannelGroup g : homeDisplayGroups) {',
+              '            if (g == null || g.getGroupName() == null) continue;',
+              '            final String name = g.getGroupName().trim();',
+              '            int count = g.getLiveChannels() == null ? 0 : g.getLiveChannels().size();',
+              '            android.widget.TextView tab = new android.widget.TextView(mContext);',
+              '            tab.setText(name + " " + count);',
+              '            tab.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18);',
+              '            tab.setGravity(android.view.Gravity.CENTER);',
+              '            tab.setPadding(homeDp(12), homeDp(8), homeDp(12), homeDp(8));',
+              '            tab.setBackgroundResource(R.drawable.shape_user_home);',
+              '            tab.setClickable(true);',
+              '            tab.setFocusable(true);',
+              '            tab.setFocusableInTouchMode(false);',
+              '            tab.setTag(name);',
+              '            tab.setOnClickListener(new android.view.View.OnClickListener() {',
+              '                @Override',
+              '                public void onClick(android.view.View v) {',
+              '                    selectHomeGroup(name);',
+              '                }',
+              '            });',
+              '            android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);',
+              '            lp.setMargins(homeDp(6), 0, homeDp(6), 0);',
+              '            homeTabRow.addView(tab, lp);',
+              '        }',
+              '    }',
+          ])
+          t = t.replace(anchor, new, 1)
+          # 8d. updateHomeTabHighlight：setSelected 切选中态（C1）。背景交给
+          #     shape_user_home.xml 的 state_selected（亮底 color_theme_40 + 白框
+          #     2dp）；state_focused 保留给电视遥控。这里只改文字颜色/粗体。
+          anchor = "\n".join([
+              '    private void updateHomeTabHighlight() {',
+              '        if (homeTabRow == null) return;',
+              '        for (int i = 0; i < homeTabRow.getChildCount(); i++) {',
+              '            android.view.View c = homeTabRow.getChildAt(i);',
+              '            if (!(c instanceof android.widget.TextView)) continue;',
+              '            android.widget.TextView tab = (android.widget.TextView) c;',
+              '            Object tag = tab.getTag();',
+              '            String name = (tag instanceof String) ? (String) tag : null;',
+              '            if (name != null && name.equals(homeCurrentGroupName)) {',
+              '                tab.setTextColor(android.graphics.Color.WHITE);',
+              '                tab.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);',
+              '            } else {',
+              '                tab.setTextColor(getResources().getColor(R.color.color_FFFFFF_70));',
+              '                tab.setTypeface(android.graphics.Typeface.DEFAULT);',
+              '            }',
+              '        }',
+              '    }',
+          ])
+          assert t.count(anchor) == 1, "UserFragment updateHomeTabHighlight anchor not found"
+          new = "\n".join([
+              '    private void updateHomeTabHighlight() {',
+              '        if (homeTabRow == null) return;',
+              '        for (int i = 0; i < homeTabRow.getChildCount(); i++) {',
+              '            android.view.View c = homeTabRow.getChildAt(i);',
+              '            if (!(c instanceof android.widget.TextView)) continue;',
+              '            android.widget.TextView tab = (android.widget.TextView) c;',
+              '            Object tag = tab.getTag();',
+              '            String name = (tag instanceof String) ? (String) tag : null;',
+              '            // HMTV v1.0.25r (R4): 背景交给 shape_user_home 的 state_selected，',
+              '            // setSelected 切选中态；state_focused 保留给电视遥控。这里只改文字。',
+              '            boolean sel = name != null && name.equals(homeCurrentGroupName);',
+              '            tab.setSelected(sel);',
+              '            if (sel) {',
+              '                tab.setTextColor(android.graphics.Color.WHITE);',
+              '                tab.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);',
+              '            } else {',
+              '                tab.setTextColor(getResources().getColor(R.color.color_FFFFFF_70));',
+              '                tab.setTypeface(android.graphics.Typeface.DEFAULT);',
+              '            }',
+              '        }',
+              '    }',
+          ])
+          t = t.replace(anchor, new, 1)
+          # 8e. 网格 adapter convert：正在播的台加“播放中”角标（A6，样稿样式）。
+          #     角标是 item_source_tag.xml 里的 playing_badge（tag 找，不新增 R.id），
+          #     播放时 VISIBLE + 红底 pill，否则 GONE；两分支每次绑定都重置，复用的
+          #     格子不会串台。红底红框保留。
+          anchor = '                    tv.setText(item.getChannelName());'
+          assert t.count(anchor) == 1, "UserFragment grid convert anchor not found"
+          new = "\n".join([
+              '                    android.view.View playingBadge = helper.itemView.findViewWithTag("playing_badge");',
+              '                    if (homeNowChannelName != null && homeNowChannelName.equals(item.getChannelName()) && homeNowGroupName != null && homeNowGroupName.equals(homeCurrentGroupName)) {',
+              '                        tv.setText(item.getChannelName());',
+              '                        android.graphics.drawable.GradientDrawable playingBg = new android.graphics.drawable.GradientDrawable();',
+              '                        playingBg.setColor(getResources().getColor(R.color.color_theme_40));',
+              '                        playingBg.setStroke(homeDp(2), getResources().getColor(R.color.color_theme));',
+              '                        playingBg.setCornerRadius(homeDp(8));',
+              '                        tv.setBackground(playingBg);',
+              '                        if (playingBadge instanceof android.widget.TextView) {',
+              '                            android.widget.TextView badgeTv = (android.widget.TextView) playingBadge;',
+              '                            badgeTv.setText("播放中");',
+              '                            android.graphics.drawable.GradientDrawable badgeBg = new android.graphics.drawable.GradientDrawable();',
+              '                            badgeBg.setColor(getResources().getColor(R.color.color_theme));',
+              '                            badgeBg.setCornerRadius(homeDp(8));',
+              '                            badgeTv.setBackground(badgeBg);',
+              '                            badgeTv.setVisibility(android.view.View.VISIBLE);',
+              '                        }',
+              '                    } else {',
+              '                        tv.setText(item.getChannelName());',
+              '                        tv.setBackgroundResource(R.drawable.shape_setting_model_focus);',
+              '                        if (playingBadge instanceof android.widget.TextView) playingBadge.setVisibility(android.view.View.GONE);',
+              '                    }',
+          ])
+          t = t.replace(anchor, new, 1)
+          # 8f. updateHomeChannelGridUI 接线：先解析正在播放（setNewData 之前，adapter
+          #     才能看到），再更新来源行；空分组时隐藏正在播放条与标题行；有内容时更新两者。
+          anchor = '        buildHomeDisplayGroups();'
+          assert t.count(anchor) == 1, "UserFragment updateHomeChannelGridUI build anchor not found"
+          t = t.replace(anchor, anchor + "\n" + "\n".join([
+              '        restoreHomeSelectedGroup();',
+              '        resolveHomeNowPlaying();',
+              '        updateHomeSourceView();',
+          ]))
+          anchor = "\n".join([
+              '                    homeStatusView.setText("暂无可用频道");',
+              '                    homeStatusView.setClickable(false);',
+              '                }',
+              '            }',
+              '            return;',
+          ])
+          assert t.count(anchor) == 1, "UserFragment empty-branch anchor not found"
+          new = "\n".join([
+              '                    homeStatusView.setText("暂无可用频道");',
+              '                    homeStatusView.setClickable(false);',
+              '                }',
+              '            }',
+              '            if (homeNowPlayingView != null) homeNowPlayingView.setVisibility(android.view.View.GONE);',
+              '            if (homeGroupTitleView != null) homeGroupTitleView.setVisibility(android.view.View.GONE);',
+              '            return;',
+          ])
+          t = t.replace(anchor, new, 1)
+          anchor = "\n".join([
+              '        homeChannelAdapter.setNewData(items);',
+              '        updateHomeTabHighlight();',
+          ])
+          assert t.count(anchor) == 1, "UserFragment setNewData anchor not found"
+          new = "\n".join([
+              '        updateHomeNowPlayingView();',
+              '        updateHomeGroupTitleView(selected);',
+              '        homeChannelAdapter.setNewData(items);',
+              '        updateHomeTabHighlight();',
+          ])
+          t = t.replace(anchor, new, 1)
+          # 8g. 新增方法：正在播放解析 / 来源行 / 正在播放条 / 标题行 / 点条继续播。
+          anchor = "\n".join([
+              '    private void selectHomeGroup(String name) {',
+              '        if (name == null) return;',
+              '        homeCurrentGroupName = name;',
+              '        updateHomeChannelGridUI();',
+              '    }',
+          ])
+          assert t.count(anchor) == 1, "UserFragment selectHomeGroup anchor not found"
+          methods = "\n".join([
+              '    private void selectHomeGroup(String name) {',
+              '        if (name == null) return;',
+              '        homeCurrentGroupName = name;',
+              '        // HMTV v1.0.25r (R2): 选中分组持久化（分组名是稳定标识，不存 tab 序号）。',
+              '        try { com.orhanobut.hawk.Hawk.put(HOME_SELECTED_GROUP_KEY, name); } catch (Throwable th) { }',
+              '        updateHomeChannelGridUI();',
+              '    }',
+              '    // HMTV v1.0.25r (R2): 从 Hawk 恢复上次选中的分组（重启/重进后不掉回香港）。',
+              '    // 只在分组列表非空时执行一次；保存的分组不在当前台单里时保持默认（香港）。',
+              '    private void restoreHomeSelectedGroup() {',
+              '        if (homeGroupRestored) return;',
+              '        if (homeDisplayGroups == null || homeDisplayGroups.isEmpty()) return;',
+              '        homeGroupRestored = true;',
+              '        String saved = null;',
+              '        try { saved = com.orhanobut.hawk.Hawk.get(HOME_SELECTED_GROUP_KEY, ""); } catch (Throwable th) { }',
+              '        if (saved == null || saved.isEmpty()) return;',
+              '        for (com.github.tvbox.osc.bean.LiveChannelGroup g : homeDisplayGroups) {',
+              '            if (g != null && g.getGroupName() != null && saved.equals(g.getGroupName().trim())) {',
+              '                homeCurrentGroupName = saved;',
+              '                return;',
+              '            }',
+              '        }',
+              '    }',
+              '    // HMTV v1.0.25: 读上次播放的台 + 分组（HawkUtils），在当前分组列表里解析。',
+              '    // 先分组 + 台名精确匹配；再按台名全局找一次（上次播放可能来自收藏组）。',
+              '    private void resolveHomeNowPlaying() {',
+              '        homeNowGroupName = null;',
+              '        homeNowChannelName = null;',
+              '        String lastChannel = "";',
+              '        String lastGroup = "";',
+              '        try {',
+              '            lastChannel = com.github.tvbox.osc.util.HawkUtils.getLastLiveChannel();',
+              '            lastGroup = com.github.tvbox.osc.util.HawkUtils.getLastLiveChannelGroup();',
+              '        } catch (Throwable th) {',
+              '            return;',
+              '        }',
+              '        if (lastChannel == null || lastChannel.isEmpty()) return;',
+              '        if (lastGroup != null && !lastGroup.isEmpty()) {',
+              '            for (com.github.tvbox.osc.bean.LiveChannelGroup g : homeDisplayGroups) {',
+              '                if (g == null || g.getGroupName() == null || !lastGroup.equals(g.getGroupName().trim()) || g.getLiveChannels() == null) continue;',
+              '                for (com.github.tvbox.osc.bean.LiveChannelItem item : g.getLiveChannels()) {',
+              '                    if (item != null && lastChannel.equals(item.getChannelName())) {',
+              '                        homeNowGroupName = g.getGroupName().trim();',
+              '                        homeNowChannelName = item.getChannelName();',
+              '                        return;',
+              '                    }',
+              '                }',
+              '            }',
+              '        }',
+              '        for (com.github.tvbox.osc.bean.LiveChannelGroup g : homeDisplayGroups) {',
+              '            if (g == null || g.getGroupName() == null || g.getLiveChannels() == null) continue;',
+              '            for (com.github.tvbox.osc.bean.LiveChannelItem item : g.getLiveChannels()) {',
+              '                if (item != null && lastChannel.equals(item.getChannelName())) {',
+              '                    homeNowGroupName = g.getGroupName().trim();',
+              '                    homeNowChannelName = item.getChannelName();',
+              '                    return;',
+              '                }',
+              '            }',
+              '        }',
+              '        // HMTV v1.0.25r (R6): 两处都没找到 —— 上次播放的台已不在当前台单里，',
+              '        // 显式清空，让正在播放条隐藏，别展示一个播不了的台。',
+              '        homeNowGroupName = null;',
+              '        homeNowChannelName = null;',
+              '    }',
+              '    // HMTV v1.0.25: 首页台单来源行（B3）。来源与同步时间是 v1.0.17 已存的 Hawk 记录。',
+              '    private void updateHomeSourceView() {',
+              '        if (homeSourceView == null) return;',
+              '        String src = "";',
+              '        long syncTime = 0L;',
+              '        try {',
+              '            src = com.orhanobut.hawk.Hawk.get(com.github.tvbox.osc.util.HawkConfig.CONFIG_SYNC_SOURCE, "");',
+              '            syncTime = com.orhanobut.hawk.Hawk.get(com.github.tvbox.osc.util.HawkConfig.CONFIG_SYNC_TIME, 0L);',
+              '        } catch (Throwable th) {',
+              '        }',
+              '        if (src == null) src = "";',
+              '        if (syncTime <= 0L || src.isEmpty()) {',
+              '            homeSourceView.setText("台单来源：本地缓存（未同步）");',
+              '        } else {',
+              '            java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault());',
+              '            homeSourceView.setText("台单来源：" + src + " · " + fmt.format(new java.util.Date(syncTime)));',
+              '        }',
+              '        homeSourceView.setVisibility(android.view.View.VISIBLE);',
+              '    }',
+              '    private void updateHomeNowPlayingView() {',
+              '        if (homeNowPlayingView == null) return;',
+              '        if (homeNowChannelName == null || homeNowChannelName.isEmpty()) {',
+              '            homeNowPlayingView.setVisibility(android.view.View.GONE);',
+              '            return;',
+              '        }',
+              '        String text = "正在播放 " + homeNowChannelName;',
+              '        if (homeNowGroupName != null && !homeNowGroupName.isEmpty()) text += " " + homeNowGroupName;',
+              '        homeNowPlayingView.setText(text);',
+              '        homeNowPlayingView.setVisibility(android.view.View.VISIBLE);',
+              '    }',
+              '    private void updateHomeGroupTitleView(com.github.tvbox.osc.bean.LiveChannelGroup selected) {',
+              '        if (homeGroupTitleView == null) return;',
+              '        if (selected == null || selected.getGroupName() == null) {',
+              '            homeGroupTitleView.setVisibility(android.view.View.GONE);',
+              '            return;',
+              '        }',
+              '        int n = selected.getLiveChannels() == null ? 0 : selected.getLiveChannels().size();',
+              '        homeGroupTitleView.setText(selected.getGroupName().trim() + " 共 " + n + " 个频道");',
+              '        homeGroupTitleView.setVisibility(android.view.View.VISIBLE);',
+              '    }',
+              '    // HMTV v1.0.25: 点“正在播放”条继续播该台（与点网格相同的 bundle，走同一校验门）。',
+              '    private void playHomeNowChannel() {',
+              '        if (homeNowChannelName == null || homeNowChannelName.isEmpty() || homeNowGroupName == null || homeNowGroupName.isEmpty()) return;',
+              '        long now = android.os.SystemClock.uptimeMillis();',
+              '        if (now - homeLastTapMs < 500) return;',
+              '        homeLastTapMs = now;',
+              '        com.github.tvbox.osc.bean.LiveChannelGroup g = null;',
+              '        com.github.tvbox.osc.bean.LiveChannelItem target = null;',
+              '        for (com.github.tvbox.osc.bean.LiveChannelGroup cand : homeDisplayGroups) {',
+              '            if (cand == null || cand.getGroupName() == null || !homeNowGroupName.equals(cand.getGroupName().trim()) || cand.getLiveChannels() == null) continue;',
+              '            for (com.github.tvbox.osc.bean.LiveChannelItem item : cand.getLiveChannels()) {',
+              '                if (item != null && homeNowChannelName.equals(item.getChannelName())) { g = cand; target = item; break; }',
+              '            }',
+              '            if (target != null) break;',
+              '        }',
+              '        if (g == null || target == null) return;',
+              '        android.os.Bundle bundle = new android.os.Bundle();',
+              '        bundle.putInt("groupIndex", g.getGroupIndex());',
+              '        bundle.putInt("channelIndex", target.getChannelIndex());',
+              '        bundle.putString("groupName", g.getGroupName());',
+              '        bundle.putString("channelName", target.getChannelName());',
+              '        bundle.putInt("liveDataVersion", com.github.tvbox.osc.api.ApiConfig.getLiveDataVersion());',
+              '        jumpActivity(LivePlayActivity.class, bundle);',
+              '    }',
+          ])
+          t = t.replace(anchor, methods, 1)
+          write(p, t)
+          print("UserFragment: group counts + highlight + now playing + title + source")
+
+          # ---------- 9. shape_user_home.xml: 加 state_selected 项 (R4) ----------
+          # 现 updateHomeTabHighlight 直接设静态背景，丢了 state_focused，电视遥控焦点
+          # 看不见。修法：selector 最前面加 state_selected 项（选中→亮底 color_theme_40
+          # + 白色 2mm 边框），state_focused 保留不动；selector 先匹配先生效，选中项
+          # 必须排在通用聚焦/默认项前面。tab 的 setSelected 由 updateHomeTabHighlight
+          # 控制（步骤 8d）。不要只调 setSelected 而不动 drawable（那样什么也不显示）。
+          p = pathlib.Path("app/src/main/res/drawable/shape_user_home.xml")
+          t = read(p)
+          anchor = "\n".join([
+              '<selector xmlns:android="http://schemas.android.com/apk/res/android">',
+              '    <item android:state_focused="true" android:state_pressed="true">',
+          ])
+          assert t.count(anchor) == 1, "shape_user_home selector anchor not found"
+          new = "\n".join([
+              '<selector xmlns:android="http://schemas.android.com/apk/res/android">',
+              '    <!-- HMTV v1.0.25r (R4): 选中态（分组 tab 高亮）。先匹配先生效，放最前。-->',
+              '    <item android:state_selected="true">',
+              '        <shape>',
+              '            <corners android:radius="15mm" />',
+              '            <solid android:color="?attr/color_theme_40" />',
+              '            <stroke android:width="2mm" android:color="@android:color/white" />',
+              '        </shape>',
+              '    </item>',
+              '    <item android:state_focused="true" android:state_pressed="true">',
+          ])
+          t = t.replace(anchor, new, 1)
+          write(p, t)
+          print("shape_user_home: state_selected added")
+
+          # ---------- 10. item_source_tag.xml: 根改 FrameLayout + 播放中角标 (R5) ----------
+          # 根原来就是单个 TextView，加不了子控件。改成 FrameLayout：原 TextView 保留
+          # （id 不变 item_source_tag，adapter 的 getView 不用动；宽 wrap_content、
+          # 高 @dimen/vs_40 与原来一致）；新增角标 TextView（tag 找，不新增 R.id），
+          # 红底由 adapter 代码设（步骤 8e），平时 GONE。HomeActivity 的旧源切换
+          # adapter 也用这个布局，它只碰 item_source_tag 这个 TextView，不受影响
+          # （且那行已被设 GONE）。
+          p = pathlib.Path("app/src/main/res/layout/item_source_tag.xml")
+          t = read(p)
+          anchor = '    android:id="@+id/item_source_tag"'
+          assert t.count(anchor) == 1, "item_source_tag id anchor not found"
+          new_layout = "\n".join([
+              '<?xml version="1.0" encoding="utf-8"?>',
+              '<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"',
+              '    android:layout_width="wrap_content"',
+              '    android:layout_height="@dimen/vs_40">',
+              '    <TextView',
+              '        android:id="@+id/item_source_tag"',
+              '        android:layout_width="match_parent"',
+              '        android:layout_height="match_parent"',
+              '        android:background="@drawable/shape_setting_model_focus"',
+              '        android:gravity="center"',
+              '        android:paddingLeft="@dimen/vs_15"',
+              '        android:paddingRight="@dimen/vs_15"',
+              '        android:textColor="@android:color/white"',
+              '        android:textSize="@dimen/ts_22" />',
+              '    <TextView',
+              '        android:tag="playing_badge"',
+              '        android:layout_width="wrap_content"',
+              '        android:layout_height="wrap_content"',
+              '        android:layout_gravity="top|end"',
+              '        android:layout_marginTop="2dp"',
+              '        android:layout_marginEnd="2dp"',
+              '        android:paddingLeft="6dp"',
+              '        android:paddingRight="6dp"',
+              '        android:paddingTop="1dp"',
+              '        android:paddingBottom="1dp"',
+              '        android:text="播放中"',
+              '        android:textColor="@android:color/white"',
+              '        android:textSize="10sp"',
+              '        android:visibility="gone" />',
+              '</FrameLayout>',
+          ])
+          p.write_text(new_layout + "\n")
+          print("item_source_tag: FrameLayout root + playing badge")
+          print("v1.0.25 patch OK")
           PY
           grep -n "app_name\|app_source" app/src/main/res/values/strings.xml | head -3
           grep -n "app_name" app/src/main/res/values-zh/strings.xml
@@ -2767,7 +3623,7 @@ jobs:
             HMTV — 港澳台+国内直播，开箱即用，无需登录、无需导入配置。开机秒开（本地缓存）、后台自动更新、启动直接进直播。
             手机 + 电视通用：同一安装包，手机可竖屏浏览、横屏观看，电视遥控器操作。
             arm64 适用大多数新手机/电视盒子；armv7 适用老手机/老盒子。
-            Built-in config: https://cfg.jpower.cc.cd/tvbox-config.json (Cloudflare custom domain; jsDelivr / fastly / gcore are automatic fallbacks)
+            Built-in config: https://cfg.jpower.cc.cd/tvbox-config.json (Cloudflare custom domain; no mirror fallbacks)
             Channels: 72 (21 HK/MO, 20 Taiwan incl. TVBS/SET/ETTV/CTV + EBC Finance/Global/USTV/CTi news via YouTube relay, 31 China incl. CCTV + BUPT provincial). Pure live TV: tap 手动刷新源 on the home screen to refresh sources. Live favorites: long-press a channel to favorite it; favorites appear as a 收藏 group at the top of the channel list (sidebar 收藏 opens live TV). Orientation follows the phone: landscape on open, portrait centered when the phone is portrait.
             Release build, fixed signing key — installs over previous HK-BOX/HMTV releases (v1.0.9 and earlier were debug-signed and must be uninstalled once before this version).
           files: |
