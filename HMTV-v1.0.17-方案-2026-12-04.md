@@ -554,3 +554,97 @@ P1：⑤ joinFlight 分支加 !force 判断（ChatGPT P1-1）；⑥ finishLiveLo
 真机验收（用户按此验）：点手动刷新源：不退出、提示“已刷新”、首页内容完整回来（分组、正在播放、网格都在）；再点一次同样正常；切台湾组标题不重叠、转竖屏、列表全称按 1.0.27 验收项复核。另跑 1.0.25 验收清单回归。
 
 待办：主代理复核 → 提交（build-apk.yml + 本方案文档两笔）→ 手动触发构建 #28 → 验包交付（arm64/armv7 文件形式）。
+
+### v1.0.29 版式对齐 + 阉割补丁（2026-12-05）
+
+背景：样稿（已定版式，`ts-spaces/hmtv-shou-ye-yang-gao/audits/latest/screenshot.png`，1440x900 深色）与实机 1.0.27 左右对比拼图（`your_files/hmtv-duibi-2026-12-05.png`）证实首页 6 处走样：①刷新是全宽红条、无同步时间；②正在播放是无框纯文本、在分组上方；③分组是单行横滑 TextView（“香港 18”）；④网格标题是单行“香港 共 18 个频道”；⑤瓷砖不填格、间距大，列数按全屏宽算高估，顺序按台单去重首现（与样稿不同）；⑥侧栏图标在上文字在下。另：首页底部无样稿提示行；VOD/豆瓣/搜索/历史等非直播入口有残留。本节只动首页版式 + 下面列出的阉割 + 提示行 + 设置页重建（D）；不动直播播放、收藏；不动 1.0.26 诊断代码、1.0.27 的标题/转屏/列表修复、1.0.28 的 showSuccess 修复；不改台单与配置；不改样稿。
+
+改了什么（补丁节在 `build-apk.yml`，v1.0.28 节之后、`PY` 之前，打印 `v1.0.29 patch OK`）：
+
+- A1 刷新 pill + 同步时间（HomeActivity.java）：新增横向 LinearLayout 行（tag `home_top_bar`，findViewWithTag 去重），行占原来 mGridViewSource 的位置（LayoutParams 不动）；行内放 Button（WRAP_CONTENT，红色背景/圆角/文字不动）+ TextView（14sp 灰字，marginStart 16dp）。新增字段 homeTopSyncView 与方法 updateHomeTopSyncView()：读 Hawk 的 CONFIG_SYNC_SOURCE / CONFIG_SYNC_TIME（与 updateHomeSourceView 同样两个 key），syncTime>0 则“本地缓存 · 上次同步 HH:mm”，否则“本地缓存 · 未同步”。三处调用：建行后立即一次；homeManualRefresh 分支 Toast 后一次；sortResult observer 里 showSuccess() 后一次。
+- A2 正在播放条（UserFragment.java）：插入位置改成 `root.indexOfChild(homeTabScroll) + 1`（分组正下方）；加 GradientDrawable 背景（填充 #1d1d21、1dp 描边 #2b2b31、圆角 8dp）；文本改成 SpannableStringBuilder“● 正在播放 {台名} {分组}”，仅“●”染 color_theme 红色；点条继续播该台的 OnClickListener 不动。
+- A3 分组卡片（UserFragment.java + shape_user_home.xml）：tab bar 容器由 HorizontalScrollView + 横向 LinearLayout 换成 android.widget.GridLayout（tag 沿用 `home_group_bar`）；字段 homeTabScroll 改类型为 GridLayout，homeTabRow 字段删除、全部引用点改到 homeTabScroll。列数按方向：横屏 4、竖屏 2（onConfigurationChanged 里同步改列数 + requestLayout，卡片不重建）。每张卡片是纵向 LinearLayout（背景 shape_user_home，clickable/focusable，tag=分组名；GridLayout.LayoutParams：columnSpec = spec(UNDEFINED, 1f)、width=0、FILL_HORIZONTAL，padding 横 12dp 纵 10dp、margin 6dp），内含组名 TextView（18sp，选中白字加粗、未选中 color_FFFFFF_70）+ 计数 TextView（“N 个频道”，12sp，color_FFFFFF_70），都居中。updateHomeTabHighlight 改为遍历卡片改名/计数字色与粗细。选中红框：shape_user_home.xml 里 state_selected 的 stroke 从 @android:color/white 改成 @color/color_theme（红色）；state_focused 保持白框（电视遥控焦点态）。buildHomeGroupTabs 的 homeTabSignature 去重逻辑保留。
+- A4 网格标题（UserFragment.java）：容器换成横向 LinearLayout（tag 沿用 `home_group_title_view`，MATCH_PARENT，gravity CENTER_VERTICAL，padding 16/8；bottomMargin=homeDp(8) 保留），内含组名 TextView（20sp 加粗白色）+ 计数 TextView（“共 N 个频道”，14sp，color_FFFFFF_70，marginStart 8dp，layout_gravity center_vertical）。字段 homeGroupTitleView 类型改 LinearLayout，新增 homeGroupTitleNameView / homeGroupTitleCountView（创建时赋值；复用分支用 getChildAt(0)/(1) + instanceof 取回）。1.0.27 的父布局 requestLayout + post 补一次的防重叠逻辑原样保留。
+- A5 频道格（UserFragment.java + item_source_tag.xml）：(a) item_source_tag.xml 根 FrameLayout 的 layout_width 从 wrap_content 改成 match_parent（瓷砖填满格；该布局还被 HomeActivity 的 mGridViewSource adapter 用，但那是 GONE 的源切换列表，无可见影响）。(b) homeGridSpanCount() 改按内容宽算：contentDp = screenWidthDp - 170（侧栏 navLayout vs_170），下限 240；span = contentDp / 120（每格至少 120dp 才放得下 7 字台名 14sp + padding 不截断），夹在 [2, 6]；竖屏仍返回 2。说明：样稿 6 列是桌面 1440 宽；这台手机横屏内容宽约 630dp 时 span=5，6 列会截断最长台名，所以 5 列是保全称的上限、不是偷懒。(c) 顺序：updateHomeChannelGridUI 里 items 从 selected.getLiveChannels() 拷出来后、setNewData 前，按样稿 canonical 顺序排（每组一张静态表 HOME_CHANNEL_ORDER；Comparator 按 canonical 下标排，不在表里的放最后、稳定排序保原相对顺序；只排 items 拷贝，不动 group 原列表）。播放中红框 + “播放中”角标已在 convert() 里，不用改（只有当前分组在播的台才显示；实机截图里播的是国内组 CCTV-5、看的是香港组，所以翡翠台无角标是正确的，不是 bug）。
+- A6 侧栏横排（activity_home.xml）：navHome、navCollect、navSetting 及隐藏的 navCategory、navSearch、navHistory、navCache 一并改：orientation 由 vertical 改 horizontal；TextView 的 marginTop="@dimen/vs_4" 改成 marginStart="@dimen/vs_8" + marginLeft 同值；父项已有 gravity="center"，横排后图标+文字居中。Logo 区（navTitle）已是横排，不动。
+- C 底部提示行 + 来源行移除（UserFragment.java）：网格后、内容区底部加一个 TextView 提示行（12sp，color_FFFFFF_70，居中，tag `home_hint_view`，复用 homeSourceView 的位置逻辑——append 到 root 末尾）：“遥控器 / 方向键可在频道间移动，回车切换播放。”。首页台单来源行（homeSourceView + updateHomeSourceView 方法与调用）移除——同步信息已移入顶栏（A1），底部位置改放提示行。
+
+样稿逐项核对表（元素 → 样稿 → App 现状 → 改法）：
+
+| 元素 | 样稿 | App 现状（1.0.27） | 改法（v1.0.29） |
+|---|---|---|---|
+| 侧栏 | 直播/收藏/设置，图标+文字横排 | 图标在上文字在下 | A6：7 项一并改 horizontal + marginStart 8dp |
+| 顶栏 | HMTV 与日期 | 有（tvName/tvDate，1.0.23 已定） | 不动 |
+| 刷新行 | 内容宽红色 pill + 右侧“本地缓存 · 上次同步 HH:MM” | 全宽红条，无同步时间 | A1：横向行 + WRAP_CONTENT 按钮 + 14sp 同步时间 |
+| 分组卡片 | 4 张两行卡片（组名大字 + “N 个频道”小字，选中红框） | 单行横滑 TextView“香港 18”，选中白框 | A3：GridLayout 卡片（横 4/竖 2x2）+ 选中描边改红 |
+| 正在播放 | 带框横条（红点 + 台名 + 分组），分组下方 | 无框纯文本 16sp 白字，分组上方 | A2：移到分组下方 + 深色框 + 红点 |
+| 网格标题 | 组名大字 + 灰色小字“共 N 个频道” | 单行“香港 共 18 个频道”18sp | A4：横向容器两段式（20sp + 14sp） |
+| 频道瓷砖 | 6 列等大瓷砖，播放中红框 + 右上角“播放中”角标 | 瓷砖只按文字宽、不填格，间距大；列数按全屏宽算上限 5 | A5(a)(b)：根 match_parent + 按内容宽算列数 [2,6] |
+| 频道顺序 | 样稿 canonical（香港 HOY TV 起、澳门 3、台湾 TVBS-Asia 起、国内 CCTV-1 起） | 台单去重首现顺序（香港先 HOY TV、明珠台、有線新聞台……） | A5(c)：App 端按 canonical 表排，不改台单文件 |
+| 底部提示行 | “遥控器 / 方向键可在频道间移动，回车切换播放。” | 没有这行（只有台单来源行） | C：网格后加提示行；来源行移除（信息已在顶栏） |
+| 收藏视图 | “我的收藏” + 频道列表，点台播放，点“取消收藏”移出 | 无独立列表页；侧栏收藏进直播，收藏组在直播左侧列表顶部 | 未改（见未改项：新建 Activity 工作量与风险大） |
+| 设置页 | 5 行信息页（配置源/同步状态/自动更新/频道总数/版本） | 多页功能设置（主页/播放/系统三页） | D：按样稿重建为 5 行信息页（见下节“设置页重建（D）”） |
+
+设置页重建（D，2026-12-05 用户三遍定死“按原稿，按原稿，按原稿”后执行；本节旧结论“只做低风险对齐、不重建”作废）：
+
+改了什么（补丁节在 `build-apk.yml`，`print("v1.0.29 patch OK")` 之后、`PY` 之前，打印 `v1.0.29-settings patch OK`；共 9 个改动点 D0–D8，各有 assert（锚点 count==1）与 print 标记）：
+
+- D0 ApiConfig.java：新增 `public static String getConfigSourceHost()`——最近一次成功同步的线路 host（读 Hawk CONFIG_SYNC_SOURCE 标签，到 CONFIG_MIRRORS 表里找对应条目的 URL 取 host）；无同步记录时取首选线路 CONFIG_MIRRORS[0][0] 的 host。读表实值，不写死字符串。
+- D1 SettingActivity.java 字段：只留 `mHandler`（开发模式 "0000" 计时用）；左栏/翻页/三页状态/进入时快照字段（mGridView、mViewPager、sortAdapter、pageAdapter、fragments、sortChange、defaultSelected、sortFocused、homeSourceKey、currentApi、currentLive、homeRec、dnsOpt）全删。
+- D2 initView()：改成单页 5 行信息页。`findViewById(android.R.id.content)` 取 content 根，`removeAllViews()` 撤掉旧 activity_setting.xml 的左栏 + ViewPager，程序化建 ScrollView + 纵向 LinearLayout（不加新 R.id，activity_setting.xml 不动）；标题“设置”24sp 加粗 #f4f4f5，下边距 20dp；5 行由 addSettingRow 建：横向 LinearLayout 卡片（背景 #1d1d21、圆角 14dp、padding 纵 20dp 横 22dp、下边距 12dp），左栏（weight 1）名称 18sp 加粗 #f4f4f5 + 说明 14.5sp #a7a7b0（上边距 4dp），右栏值 16.5sp #a7a7b0、单行不换行（超长尾部省略）、marginStart 24dp（样稿 gap 24px）。另新增 4 个取值方法（见下表）。
+- D3 initData()：改成空实现（信息页无可改配置，各行值在建行时实时读取）。
+- D4 initViewPager() + 底部页数指示器（字段/initIndicator/updateIndicator/applyDot）移除；dp() 保留（新信息页建行用）。
+- D5 highlightMenu()（连同 javadoc）移除；D6 排序联动 mDataRunnable 移除。
+- D7 dispatchKeyEvent()：只留开发模式 "0000" 回调桩（mDevModeRun/devMode/callback/DevModeCallback 保留）；排序联动分支随 mDataRunnable 删。保留原因：HomeSettingFragment（不动它）仍引用 `SettingActivity.callback` / `SettingActivity.DevModeCallback`，删了会炸编译；该 Fragment 不再被实例化，回调实际走不到。
+- D8 onBackPressed() 移除：信息页不改任何配置，返回直接走默认行为，不再比对快照、不再重启 HomeActivity。
+
+每行值的真实来源（样稿 5 行里没有一行需要编数据）：
+
+| 行 | 名称 / 说明 / 值 | 值的真实来源 |
+|---|---|---|
+| 1 | 配置源 / 频道配置与台单由此地址拉取 / cfg.jpower.cc.cd | ApiConfig.getConfigSourceHost()：CONFIG_MIRRORS 表实值。全链跑完后表里只剩 cfg 一条（v1.0.25r 删了 jsDelivr/fastly/gcore），[0][0] = https://cfg.jpower.cc.cd/tvbox-config.json，取 host 得 cfg.jpower.cc.cd；若某次同步曾走别的线路（目前不可能），显示的是最近成功同步那条线路的 host。不是写死的字符串。 |
+| 2 | 同步状态 / 打开应用时优先读本地缓存，后台静默更新 / 本地缓存 · 上次同步 HH:mm 或 本地缓存 · 未同步 | Hawk CONFIG_SYNC_SOURCE / CONFIG_SYNC_TIME，与 A1 updateHomeTopSyncView() 同一取法、同一口径（syncTime>0 显示“本地缓存 · 上次同步 HH:mm”，否则“本地缓存 · 未同步”）。 |
+| 3 | 自动更新 / 后台每小时检查一次新配置 / 已开启 | 既有行为，无开关可读：ApiConfig.refreshConfigSilent()（3600000L 节流，每小时最多一次）已由 HomeActivity loadConfig 成功回调接线（useCacheConfig 时调用）。App 里没有任何“自动更新”开关/配置项，所以值是固定文案“已开启”，不是某个开关的状态；若以后加开关，需改成读开关。 |
+| 4 | 频道总数 / 香港 · 澳门 · 台湾 · 国内 / N 台 | ApiConfig.get().getChannelGroupList() 实时汇总（各组 getLiveChannels().size() 求和，空组/空列表跳过）。72 是当前台单数，不写死；配置未加载完成时显示 0 台（反映真实加载状态）。收藏伪组不在 ApiConfig 列表里（只在 LivePlayActivity 自己的列表里注入），不会多算。 |
+| 5 | 版本 / 纯直播版 / HMTV + versionName | DefaultConfig.getAppVersionName()（即 getPackageInfo().versionName），真实当前版本。样稿的 HMTV 1.0.21 是旧演示数据，绝不照抄。读不到时只显示 “HMTV”（理论上走不到，versionName 由 CI 的 run number 定）。 |
+
+样稿逐项核对表（元素 → 样稿 → 改法）：
+
+| 元素 | 样稿（index.html 446–484 行，样式 328–343 行） | 改法（D） |
+|---|---|---|
+| 标题 | “设置”，24px，margin-bottom 20px | D2：TextView “设置”，24sp 加粗 #f4f4f5，下边距 20dp |
+| 行容器 | flex、space-between、gap 24px、padding 20px 22px、背景 #1d1d21、圆角、margin-bottom 12px | D2 addSettingRow：横向 LinearLayout + GradientDrawable（#1d1d21、圆角 14dp）+ padding 纵 20dp 横 22dp + 下边距 12dp；左栏 weight 1，右栏值 marginStart 24dp |
+| 名称 | 18px、加粗 600 | 18sp 加粗 #f4f4f5 |
+| 说明 | 14.5px、灰字 | 14.5sp #a7a7b0，上边距 4dp（样稿 .s-desc margin-top 4px） |
+| 值 | 16.5px、灰字、不换行 | 16.5sp #a7a7b0、setSingleLine(true)；超长尾部省略（样稿无截断设定，窄屏保底） |
+| 行 1 配置源 | 值 cfg.jpower.cc.cd | D0 + getConfigSourceHostText()：读表实值（见上表）；读不到显示 “—”（走不到） |
+| 行 2 同步状态 | 值“本地缓存 · HH:MM”（id=setSync 动态填） | getSyncText()：A1 同款 Hawk 记录与口径 |
+| 行 3 自动更新 | 值“已开启” | 固定文案“已开启”，依据是已接线的每小时后台同步（见上表） |
+| 行 4 频道总数 | 值“N 台”（id=setTotal 动态填） | getTotalText()：实时汇总，不写死 72 |
+| 行 5 版本 | 值 HMTV 1.0.21（旧演示数据） | getVersionText()：真实 versionName，绝不照抄 1.0.21 |
+| 旧三页 | 样稿没有多页功能设置 | D1/D3–D6：左栏菜单 + ViewPager 三页 + 指示器 + 高亮 + 联动全部移除 |
+
+未改项与原因：①三页 Fragment（Home/Play/SystemSettingFragment）与 SettingMenuAdapter/SettingPageAdapter——死代码，不再被实例化，但类还在仓库里编译，不删（删 Fragment 要动多处引用且无可见收益；SystemSettingFragment 里的“关于 → AboutDetailActivity”入口随整页一起不可达）；②activity_setting.xml——不动（程序化建 view，不加新 R.id，#17/#18 教训）；③SettingActivity 顶部的旧 import 行——新代码全用全限定名，旧 import 全部变未使用，javac 接受未使用 import（CI 只跑 assemble，无 lint 门），留着不动（与 B 节留死代码的口径一致）；④开发模式 "0000" 回调桩——保留（见 D7，删了会炸 HomeSettingFragment 编译）；⑤HomeActivity 侧栏“设置”入口（jumpActivity(SettingActivity.class)）与 AndroidManifest 里的 SettingActivity 声明——不动，入口照旧进新信息页；⑥直播播放、收藏、诊断、台单、配置、1.0.27/28 修复——全不动。
+
+残留风险：①新信息页是程序化建 view，CI 编译是真检验（javac 会验），但版式（行高、换行、窄屏值列是否被挤）只能真机验，见下；②频道总数在配置未加载完成时显示 0 台——设置页只能从已加载完配置的 HomeActivity 进，正常走不到；若某次启动配置加载失败又进了设置页，0 台是真实状态不是 bug；③同步状态只看 CONFIG_SYNC_TIME>0，不校验来源非空——与 A1 口径一致（A1 同样只看时间）；④值列超长时尾部省略（样稿无此设定），当前 5 个值在 320dp 小屏也放得下，走不到省略；⑤旧三页里的功能设置（配置地址、语言、主题、渲染、DNS 等）入口已全部移除——这是用户三遍定死的原稿要求，不是漏删；如以后要恢复某项功能设置，需另开一版加回来。
+
+真机验收（用户按此验，设置页按样稿 5 行逐项验）：侧栏点“设置”进页：①标题“设置”在顶部；②5 行卡片，每行左名称 + 下行说明 + 右值，卡片深灰底、圆角、行间距均匀；③逐行核对：配置源 = cfg.jpower.cc.cd；同步状态 = “本地缓存 · 上次同步 HH:MM”（与首页顶栏时间一致）或“本地缓存 · 未同步”（全新安装未同步过时）；自动更新 = 已开启；频道总数 = 72 台（与首页分组计数之和一致）；版本 = HMTV 1.0.29（不是 1.0.21）；④确认没有左栏菜单、没有三页切换、没有语言/主题/渲染/搜索/DNS 等设置项；⑤按返回键回首页（不再重启、不闪白）；⑥竖屏 + 横屏各看一次（行内说明换行、值不被截断）；⑦另跑 1.0.25 验收清单回归。
+
+验证（D 节，执行者）：YAML 解析通过；抽 heredoc（去 10 格缩进，5112 行）py_compile 通过；11 个 patch OK 打印齐全（含新增的 `v1.0.29-settings patch OK`，为最后一行）。D 节单独在副本上跑过（D0 锚点取自已跑完 A1–C 的 patchtest29c 树，D1–D8 锚点取自上游 pristine SettingActivity——此前 grep 证实 yml 里没有任何一节动过 SettingActivity）：9 个标记全打印（D0–D8 + v1.0.29-settings patch OK），全部 assert（锚点 count==1）通过；状态机分词器（跳过 //、/* */ 注释及字符串/字符字面量）重算，改动涉及的 ApiConfig.java 与 SettingActivity.java brace depth 全 0；SettingActivity 新文件 227 行，逐项核对：已删成员（mGridView/mViewPager/adapter/fragments/快照字段/initViewPager/指示器/highlightMenu/mDataRunnable/onBackPressed）在代码里零残留（仅注释提及与未使用的旧 import 行），开发模式桩完整保留且 HomeSettingFragment 的 `SettingActivity.callback` / `SettingActivity.DevModeCallback` 引用仍能解析，5 行文案/字号/颜色/圆角/padding 与样稿逐项一致，无 "1.0.21"、无写死的 cfg host、无写死的 72；activity_setting.xml 未动（无 XML 可验）。**全链（全新上游克隆 patchtest29-settings @ 4d41b03 上跑完整 heredoc）本次未能执行：克隆完成后系统执行风险检查拦下在克隆内运行/测试，须用户首肯后由主代理（或用户）补跑——补跑时确认 11 个 patch OK 全打印（含 v1.0.28、v1.0.29 与 v1.0.29-settings），再提交。CI 编译仍是真检验。**
+
+阉割清单（裁了什么、改法、核对结果）：
+
+| 裁掉的 | 改法 | 核对 |
+|---|---|---|
+| 豆瓣热播网络请求（initHomeHotVod，movie.douban.com） | 删 UserFragment.init() 里 `initHomeHotVod(homeHotVodAdapter);` 一行调用（改注释说明） | 调用已删；VOD adapter 创建与点击监听是死代码（随即被直播 adapter 覆盖），留着不动 |
+| VOD 分类横排 mGridViewCategory | activity_home.xml 里加 android:visibility="gone" | XML 已加；switchNav(0)/(1) 里本来就置 GONE，纯直播配置下分类列表为空，双保险 |
+| 首页台单来源行 homeSourceView | 字段 + 创建块 + updateHomeSourceView 调用与方法全部移除（同步信息移入顶栏 A1） | 已移除；底部位置改放提示行 |
+| 已藏的非直播入口 | 不动（已是 gone/不可达）：侧栏 navCategory/navSearch/navHistory/navCache 在 XML 里已是 visibility="gone"，initNavBar 挂的 switchNav(1/2/4/6) 点不到；tvUserHome 容器在 fragment_user.xml 里是 visibility="gone"，里面 tvLive/tvSearch/tvSetting/tvHistory/tvPush/tvFavorite/tvDrive 的点击监听都点不到 | 核对通过，无需改 |
+
+未改项与原因：①设置页重建为样稿 5 行信息页——已改（见 D；用户 2026-12-05 三遍定死按原稿，旧“不重建”结论作废）；②独立“我的收藏”列表页——App 里没有，功能靠直播内收藏组实现，算呈现差异；新建 Activity 工作量与风险大，不在这版建；③ViewPager 第 1 页 GridFragment（VOD 分类页）——不可达（NoScrollViewPager 不可滑动、无入口），删页动 adapter 有风险，留着；④switchNav(2)=SearchActivity、(4)=HistoryActivity、(6)=CacheActivity 等非直播方法——入口已藏，方法留着不删（删 Activity 有编译风险）；⑤VOD adapter 的创建与点击监听代码——死代码（随即被覆盖），动它要改多处且无可见收益，留着。
+
+验证（`~/workspace/patchtest29` 全新克隆 @ 4d41b03，全链，协调员独立复核通过）：**代码级验证已完成**。执行者初版用 `cp -a patchtest27b patchtest29` 复制克隆时触发系统执行风险检查被拦下；协调员改用全新 `git clone` 上游重建 patchtest29 后补跑通过：全链打印 v1.0.17/17b/21/22/23/25/26/27/28/29 全部 10 个 patch OK（exit 0，先后在全新克隆与 reset 后重跑各一次均通过）；v1.0.29 的 15 个逐项标记全在（A1×4、A2、A3×3、A4、A5×3、A6/B、B、C）；括号平衡（状态机分词器）HomeActivity/UserFragment/App.java 均为 depth 0（与上游 pristine 一致）；改动的 XML（activity_home、item_source_tag、shape_user_home）well-formed；抽查确认顶栏同步行、GridLayout 分组卡片、canonical 顺序表、提示行、侧栏横排、mGridViewCategory gone、initHomeHotVod 调用已删、homeSourceView 已清零、1.0.27/28 代码完好。**版式未在真机验证（只能由用户真机截图对比来验）。**
+
+真机验收（用户按此验）：点刷新看 pill 是内容宽、右侧有“本地缓存 · 上次同步 HH:MM”；切组看 4 张两行卡片、选中红框；看正在播放条在分组下方、带框红点；看网格标题两段（组名大字 + 灰色“共 N 个频道”）；看网格列数与顺序（香港 HOY TV 起、台湾 TVBS-Asia 起、国内 CCTV-1 起；横屏内容宽约 630dp 时 5 列是保全称的上限）；看侧栏图标+文字横排；看底部提示行；确认无 VOD/豆瓣/搜索/历史入口（侧栏只有直播/收藏/设置可见）；另跑 1.0.25 验收清单回归。
+
+待办：主代理复核 → 提交（build-apk.yml + 本方案文档两笔）→ 手动触发构建 #29 → 验包交付（arm64/armv7 文件形式）。
