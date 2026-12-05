@@ -696,3 +696,42 @@ P1：⑤ joinFlight 分支加 !force 判断（ChatGPT P1-1）；⑥ finishLiveLo
 验证（执行者，2026-12-05 全新上游克隆 patchtest30 @ 4d41b03，全链通过，exit 0）：YAML 解析通过；抽 heredoc（去 10 格缩进，5292 行）py_compile 通过；全链打印全部 12 个 patch OK（v1.0.17、v1.0.17b、v1.0.21、v1.0.22、v1.0.23、v1.0.25、v1.0.26、v1.0.27、v1.0.28、v1.0.29、v1.0.29-settings、v1.0.30），全部 assert（锚点 count==1）通过；v1.0.30 标记逐项核对全在——ApiConfig.reloadHomeLiveListForManualRefresh 定义 1 处、HomeActivity 引用 2 处（分支 + 复核重试）、homeRefreshCheckRunnable/CheckCount/Retried 相关行 13 行、“频道加载失败，请重试”1 处、点按处 skipNextUpdate = false 在 HomeActivity:365、v1.0.30 注释 ApiConfig 1 处 + HomeActivity 3 处；1.0.28/1.0.29/D 代码未动（全链 assert 与打印即证，工作流文件里三节 print 行俱在）；括号平衡（状态机分词器，跳过注释与字符串/字符字面量）HomeActivity/ApiConfig/UserFragment 三文件 depth 全 0；v1.0.30 未动 XML，此前改过的三处 XML（activity_home、item_source_tag、shape_user_home）well-formed。**版式未在真机验证（只能由用户真机验）。CI 编译仍是真检验。**
 
 待办：主代理复核 → 提交（build-apk.yml + 本方案文档两笔）→ 手动触发构建 #30 → 验包交付（arm64/armv7 文件形式）→ 用户按上真机验收。
+
+## v1.0.31 三处回归急修（2026-12-05，用户真机 1.0.30 证实；只修三处，不动版式/台单/配置）
+
+### 用户定
+
+1.0.30 刚交付用户就报三处回归，全部真机截图/崩溃记录为证：①点“手动刷新源”弹“源地址为空”，随后首页全空、设置页频道总数 0 台，看不了；②转屏闪退；③设置页“配置源”行点不动。1.0.31 只修这三处，不动版式、台单、配置、播放。
+
+### 定位（代码可证）
+
+**① “源地址为空” + 频道归零（主因，配置地址被毒化为空串）。** 链条：
+- `ApiConfig.loadConfig()` → `resolveApiUrl()`：`Hawk.get(HawkConfig.API_URL, 内嵌默认值 R.string.app_source = https://cfg.jpower.cc.cd/tvbox-config.json)`，再看 ConfigManager 首条启用配置。Hawk.get 的默认值只在 key 不存在时生效；一旦 key 被显式写成 `""`，它就返回 `""` 而不是默认值。
+- `ConfigManager.syncLegacyApiUrl()`（被 `setHomeConfigId()` 与 `saveConfigs()` 调用）：`String api = enabled.isEmpty() ? "" : enabled.get(0).apiUrl; Hawk.put(API_URL, api.trim())`——无启用配置时直接把 `""` 写进 Hawk，毒化 API_URL。此后 `resolveApiUrl()` 返回 `""`，`loadConfig` 在 `apiUrl.isEmpty()` 处报 `callback.error("源地址为空")`，HomeActivity 弹重试/取消对话框。`migrateFromLegacy()` 也救不了：配置列表为空时它读 `Hawk.get(API_URL, 内嵌默认值)`，读到 `""`（key 已存在）就直接 return，不建默认配置。
+- 频道 0 台：用户 15:49:25 转屏闪退（见②）后 App 重启，启动时配置加载即因空地址失败，台单从未加载，`getChannelGroupList()` 为空，设置页汇总为 0 台。刷新时同样失败，所以用户看到“点完刷新直接什么都没”。台单加载器本身是非破坏性的（`finishLiveLoad` 失败时不提交、旧台单保留，见 1.0.25r R1 注释），频道不是被刷新删掉的，是配置从未加载进来。
+- 旁证：用户设置页截图显示配置源 host 为 cfg.jpower.cc.cd、同步时间 15:01——那是 15:01 那次成功同步写下的旧记录，不是当前地址；当前 `resolveApiUrl()` 已是空串。
+
+**② 转屏闪退（1.0.29 A3 回归）。** 崩溃记录（HMTV-crash.txt，2026-12-05 15:49:25，v1.0.30，Samsung SM-S9380 / Android 16 / SDK 36，主线程）：`java.lang.IllegalArgumentException: columnCount must be greater than or equal to the maximum of all grid indices (and spans) defined in the LayoutParams of each child`，堆栈顶为 `GridLayout.setColumnCount` ← `UserFragment.onConfigurationChanged`。A3 把分组栏改成 GridLayout（横屏 4 列 / 竖屏 2 列），转屏时只调 `setColumnCount(homeGroupGridColumns())`；`setColumnCount` 会校验现有子项的列下标，横屏 4 列时 4 张卡片占 0–3 列，竖屏改 2 列直接调即抛。卡片虽用 `GridLayout.spec(UNDEFINED, 1f)`，布局后子项已有实际列下标，校验仍会命中。1.0.27 的转屏修复在 LivePlayActivity，与此无关。
+
+**③ 设置页“配置源”点不动（1.0.29 D 的副作用）。** D 把设置页重建成只读 5 行信息页，`addSettingRow` 返回 void、无点击；旧配置地址编辑器 `ApiDialog` 在全代码里已无调用方（`new ApiDialog` 零处引用），配置地址一旦丢了用户在 App 里改不了。`ApiDialog` 本身完好：构造时从 Hawk 预填当前 API_URL / LIVE_URL / EPG / 代理，点确定时 `listener.onchange(newApi)` 回调新地址（由调用方负责落盘）。
+
+### 改动（工作流文件 v1.0.31 节，8 处；不加新 R.id、不动 XML、不加新 Activity）
+
+- **B1 ApiConfig.resolveApiUrl：空地址退回内嵌默认值，永不返回空。** 解析完后若 `apiUrl` 为 null/空串，取 `R.string.app_source`（cfg.jpower.cc.cd/tvbox-config.json）；仍取不到才返回 `""`。此后即使 Hawk 里还留着旧空串，配置加载也不再报“源地址为空”。
+- **B2 ConfigManager.syncLegacyApiUrl：无启用配置时不写空地址。** `api.trim()` 后若为空直接 return，不再把 `""` 写进 Hawk，从源头断掉毒化。只在有真实地址时写。
+- **B3 UserFragment.onConfigurationChanged：改列数前先清空子项再重建卡片。** `removeAllViews()` → `setColumnCount(homeGroupGridColumns())` → `requestLayout()` → `buildHomeGroupTabs()` → `updateHomeTabHighlight()`，全包 try/catch。`buildHomeGroupTabs` 自带签名去重：刚清空后 `childCount` 为 0，不会提前返回，一定重建。两方向转屏都不崩。
+- **B4 UserFragment.setupHomeChannelGrid 复用分支：同理。** 视图重建时复用到带子项的旧 GridLayout，方向变了列数减小时直接 `setColumnCount` 同样会抛；先 `removeAllViews()` 再设列数，卡片随后由 `buildHomeGroupTabs` 重建。新建 GridLayout 分支无子项，本来就安全，不动。
+- **B5 HomeActivity 延时复核 runnable：配置失败时保住内存里已有的真台单。** `getConfigLoadOk()` 为假时，若 `hasRealLiveList()` 为真，补发一次 `TYPE_HOME_LIVE_CHANGED` 让网格重绘旧台单（不清空成 0 台），再报“刷新失败，请稍后重试”。没有真台单时只报 Toast。
+- **B6 SettingActivity.addSettingRow：返回行 view。** 签名改 `private android.widget.LinearLayout addSettingRow(...)`，末尾 `return row;`。其余 4 处调用忽略返回值，仍可编译。
+- **B7 SettingActivity.initView：配置源行可点，打开既有 ApiDialog。** 捕获配置源行返回值，`setClickable(true)` + `OnClickListener` → `new ApiDialog(SettingActivity.this)`，`setOnListener` 的 `onchange` 调 `applyNewConfigApi(api)`，`dialog.show()`。其它 4 行保持只读（样稿如此）。ApiDialog 构造时从 Hawk 预填当前地址。
+- **B8 SettingActivity.applyNewConfigApi（新增方法）：新地址落盘。** 写进配置列表（首条启用/主页配置，没有就新建 `ConfigBean("手动配置", newApi)` 并设为主页），`target.apiUrl = newApi; target.enabled = true;`，`saveConfigs(configs)`（其内部 `syncLegacyApiUrl` 会把 Hawk API_URL 同步为新地址；B2 已保证不写空），再显式 `Hawk.put(API_URL, newApi)`，Toast“配置地址已更新，回首页点手动刷新源生效”。新地址不是内嵌地址且目标原名“默认配置”时改名“手动配置”，免得 `migrateFromLegacy` 又把它钉回内嵌地址。
+
+未改项与原因：① `getSort()` / `initViewPager` / `fragments` 列表不动（1.0.30 同理）；② `parseJson` 的 `liveChannelGroupList.clear()` 不动——只在配置解析成功时清掉重填，失败时不提交、旧台单保留，本身就是非破坏性的；③ `requestLiveList` / `finishLiveLoad` 不动（失败不提交旧台单保留，见上）；④ 台单、配置、Worker、版本戳门、CLEAR_TASK 全不动；⑤ 1.0.29 版式（A1–A6/B/C）与 D 其余 4 行不动；⑥ 不加新 R.id、不动 XML、不加新 Activity。
+
+残留风险：① 旋转修复靠代码检查（本机无模拟器、/dev/kvm 不可用），真机必须双向转屏实测；② 刷新与旋转的“修好”只能由用户真机证明，dex/代码检查证明不了；③ 若用户此前在 ApiDialog 里把地址改成非内嵌地址，`migrateFromLegacy` 的“默认配置”钉回逻辑仍会在配置名为“默认配置”时把它改回，B8 的改名只覆盖经 `applyNewConfigApi` 改的条目。
+
+真机验收（用户按此验，缺一不可）：①打开 App → 频道回来（72 台，分组 + 正在播放 + 网格都在；设置页频道总数不再是 0 台）；②点“手动刷新源”→ 约 1.5 秒后“已刷新”，频道都在；③横竖屏来回转 → 不闪退，分组卡片横 4 / 竖 2 正常；④设置页点“配置源”行 → 弹出地址对话框，当前地址已填好，可改可保存；⑤进直播再返回，首页仍在；⑥另跑 1.0.25 验收清单回归。
+
+验证（执行者，2026-12-05 全新上游克隆 patchtest31 @ 4d41b03，全链通过，exit 0）：YAML 解析通过；抽 heredoc（去 10 格缩进，5595 行）py_compile 通过；全链打印全部 13 个 patch OK（v1.0.17、v1.0.17b、v1.0.21、v1.0.22、v1.0.23、v1.0.25、v1.0.26、v1.0.27、v1.0.28、v1.0.29、v1.0.29-settings、v1.0.30、v1.0.31），全部 assert（锚点 count==1）通过；v1.0.31 标记逐项核对全在——B1/B2/B3/B4/B5/B6/B7/B8 各 1 处；括号平衡（状态机分词器，跳过注释与字符串/字符字面量）ApiConfig/ConfigManager/UserFragment/HomeActivity/SettingActivity 五文件 depth 全 0；旋转修复代码检查：3 处 `setColumnCount(homeGroupGridColumns())` 调用点——B3 与 B4 前均有 `removeAllViews()`，新建 GridLayout 分支无子项，均不可能在非空 GridLayout 上以更小列数调用；此前改过的三处 XML（activity_home、item_source_tag、shape_user_home）well-formed；v1.0.31 未动 XML。**版式与旋转/刷新实效未在真机验证（只能由用户真机验）。CI 编译仍是真检验。**
+
+待办：主代理复核 → 提交（build-apk.yml + 本方案文档两笔）→ 手动触发构建 #31 → 验包交付（arm64/armv7 文件形式）→ 用户按上真机验收。
