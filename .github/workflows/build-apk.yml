@@ -3542,6 +3542,301 @@ jobs:
           p.write_text(new_layout + "\n")
           print("item_source_tag: FrameLayout root + playing badge")
           print("v1.0.25 patch OK")
+
+          # ================= HMTV v1.0.26 (diagnostic only, 2026-12-05) =================
+          # 目的: 抓 1.0.25 在用户手机上启动闪退的真实崩溃堆栈。不改任何业务行为,
+          # 不回退任何 1.0.25 内容, 只做两件加法:
+          #   1) 新文件 HmtvCrashDiag: 全局未捕获异常处理器。App.onCreate 里在已有
+          #      CrashHandler 之后再挂一个, 捕获到异常先把"时间/版本/机型/异常/完整堆栈"
+          #      覆盖写到固定名文件 HMTV-crash.txt(两份: App 专属外部目录, 无需存储权限,
+          #      文件管理器可见; App 内部目录, 兜底), 再原样交给前一个处理器
+          #      (CrashHandler -> 系统默认), 不吞崩溃、不改崩溃行为。
+          #   2) HomeActivity 启动后 1.5 秒检查: 若有上次崩溃记录, 弹框显示异常类名+
+          #      信息、前 25 行文件内容与文件路径, 请用户截图; 展示后文件保留(不删除),
+          #      用 Hawk 记已展示时间戳, 同一份记录只弹一次。
+          # 注意: 上游本来就有 CrashHandler(写 /sdcard/Download/tvbox_crash/), 是
+          # 上游代码不是 HMTV 补丁; 但它写公共 Download 目录, Android 11+ 无存储权限会
+          # 静默失败, 所以这版再写一份 App 专属目录的固定名文件, 不依赖任何权限。
+          # 约定与前几轮一致: 10 格 YAML 缩进; Java 代码块用 "\n".join([...]) 的单引号
+          # Python 字符串拼(不用三引号, 会丢缩进); 不新增 R.id; 每步 assert 锚点计数。
+          # Java 字符串里的换行在 Python 源码里写成双反斜杠(生成的 Java 文件里是 \n)。
+
+          # ---------- 1. 新文件: HmtvCrashDiag.java ----------
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/util/HmtvCrashDiag.java")
+          assert not p.exists(), "HmtvCrashDiag.java already exists"
+          code = "\n".join([
+              'package com.github.tvbox.osc.util;',
+              '',
+              'import android.content.Context;',
+              'import android.os.Build;',
+              '',
+              'import java.io.BufferedReader;',
+              'import java.io.File;',
+              'import java.io.FileOutputStream;',
+              'import java.io.FileReader;',
+              'import java.text.SimpleDateFormat;',
+              'import java.util.Date;',
+              'import java.util.Locale;',
+              '',
+              '/**',
+              ' * HMTV v1.0.26 诊断版: 启动闪退抓堆栈。只做加法, 不改任何业务行为。',
+              ' * install() 在 App.onCreate 里调用, 挂为默认未捕获异常处理器; 捕获到',
+              ' * 的异常先写固定名文件, 再原样交给前一个处理器(CrashHandler -> 系统默认)。',
+              ' * 文件覆盖写, 永远是最新一次崩溃; 下次启动 HomeActivity 读文件弹框展示。',
+              ' */',
+              'public class HmtvCrashDiag implements Thread.UncaughtExceptionHandler {',
+              '',
+              '    public static final String FILE_NAME = "HMTV-crash.txt";',
+              '    public static final String SHOWN_KEY = "hmtv_crash_diag_shown_ts";',
+              '',
+              '    private static volatile HmtvCrashDiag instance;',
+              '    private Thread.UncaughtExceptionHandler prevHandler;',
+              '    private Context appContext;',
+              '',
+              '    public static HmtvCrashDiag getInstance() {',
+              '        if (instance == null) {',
+              '            synchronized (HmtvCrashDiag.class) {',
+              '                if (instance == null) instance = new HmtvCrashDiag();',
+              '            }',
+              '        }',
+              '        return instance;',
+              '    }',
+              '',
+              '    public void install(Context ctx) {',
+              '        try {',
+              '            if (ctx != null) appContext = ctx.getApplicationContext();',
+              '            prevHandler = Thread.getDefaultUncaughtExceptionHandler();',
+              '            Thread.setDefaultUncaughtExceptionHandler(this);',
+              '        } catch (Throwable ignored) {',
+              '        }',
+              '    }',
+              '',
+              '    @Override',
+              '    public void uncaughtException(Thread t, Throwable e) {',
+              '        try {',
+              '            writeCrashFile(t, e);',
+              '        } catch (Throwable ignored) {',
+              '        }',
+              '        if (prevHandler != null) {',
+              '            try {',
+              '                prevHandler.uncaughtException(t, e);',
+              '            } catch (Throwable ignored) {',
+              '                android.os.Process.killProcess(android.os.Process.myPid());',
+              '            }',
+              '        } else {',
+              '            android.os.Process.killProcess(android.os.Process.myPid());',
+              '        }',
+              '    }',
+              '',
+              '    private void writeCrashFile(Thread t, Throwable e) {',
+              '        String content = buildContent(t, e);',
+              '        if (content == null) return;',
+              '        try {',
+              '            if (appContext != null) {',
+              '                File ext = appContext.getExternalFilesDir(null);',
+              '                if (ext != null) writeFile(new File(ext, FILE_NAME), content);',
+              '            }',
+              '        } catch (Throwable ignored) {',
+              '        }',
+              '        try {',
+              '            if (appContext != null) {',
+              '                writeFile(new File(appContext.getFilesDir(), FILE_NAME), content);',
+              '            }',
+              '        } catch (Throwable ignored) {',
+              '        }',
+              '    }',
+              '',
+              '    private String buildContent(Thread t, Throwable e) {',
+              '        try {',
+              '            StringBuilder sb = new StringBuilder();',
+              '            sb.append("======== HMTV 启动崩溃记录 (v1.0.26 诊断版) ========\\n");',
+              '            sb.append("时间: ").append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(new Date())).append("\\n");',
+              '            sb.append("App版本: ").append(getAppVersion()).append(" (").append(appContext != null ? appContext.getPackageName() : "?").append(")\\n");',
+              '            sb.append("Android: ").append(Build.VERSION.RELEASE).append(" (SDK ").append(Build.VERSION.SDK_INT).append(") ").append(Build.BRAND).append(" ").append(Build.MODEL).append("\\n");',
+              '            sb.append("线程: ").append(t != null ? t.getName() : "unknown").append("\\n");',
+              '            sb.append("异常: ").append(e != null ? e.toString() : "null").append("\\n");',
+              '            sb.append("堆栈:\\n");',
+              '            if (e != null) {',
+              '                for (StackTraceElement el : e.getStackTrace()) {',
+              '                    sb.append("  at ").append(el.toString()).append("\\n");',
+              '                }',
+              '                Throwable cause = e.getCause();',
+              '                while (cause != null) {',
+              '                    sb.append("Caused by: ").append(cause.toString()).append("\\n");',
+              '                    for (StackTraceElement el : cause.getStackTrace()) {',
+              '                        sb.append("  at ").append(el.toString()).append("\\n");',
+              '                    }',
+              '                    cause = cause.getCause();',
+              '                }',
+              '            }',
+              '            sb.append("================================================\\n");',
+              '            return sb.toString();',
+              '        } catch (Throwable ignored) {',
+              '            return null;',
+              '        }',
+              '    }',
+              '',
+              '    private String getAppVersion() {',
+              '        try {',
+              '            if (appContext != null) {',
+              '                return appContext.getPackageManager().getPackageInfo(appContext.getPackageName(), 0).versionName;',
+              '            }',
+              '        } catch (Throwable ignored) {',
+              '        }',
+              '        return "?";',
+              '    }',
+              '',
+              '    private void writeFile(File f, String content) {',
+              '        try {',
+              '            FileOutputStream fos = new FileOutputStream(f, false);',
+              '            try {',
+              '                fos.write(content.getBytes("UTF-8"));',
+              '                fos.flush();',
+              '            } finally {',
+              '                fos.close();',
+              '            }',
+              '        } catch (Throwable ignored) {',
+              '        }',
+              '    }',
+              '',
+              '    public static File getCrashFile(Context ctx) {',
+              '        try {',
+              '            if (ctx != null) {',
+              '                File ext = ctx.getExternalFilesDir(null);',
+              '                if (ext != null) {',
+              '                    File f = new File(ext, FILE_NAME);',
+              '                    if (f.exists() && f.length() > 0) return f;',
+              '                }',
+              '            }',
+              '        } catch (Throwable ignored) {',
+              '        }',
+              '        try {',
+              '            if (ctx != null) {',
+              '                File f = new File(ctx.getFilesDir(), FILE_NAME);',
+              '                if (f.exists() && f.length() > 0) return f;',
+              '            }',
+              '        } catch (Throwable ignored) {',
+              '        }',
+              '        return null;',
+              '    }',
+              '',
+              '    public static String readCrashHead(Context ctx, int maxLines) {',
+              '        try {',
+              '            File f = getCrashFile(ctx);',
+              '            if (f == null) return null;',
+              '            StringBuilder sb = new StringBuilder();',
+              '            BufferedReader br = new BufferedReader(new FileReader(f));',
+              '            try {',
+              '                String line;',
+              '                int n = 0;',
+              '                while ((line = br.readLine()) != null && n < maxLines) {',
+              '                    sb.append(line).append("\\n");',
+              '                    n++;',
+              '                }',
+              '            } finally {',
+              '                br.close();',
+              '            }',
+              '            return sb.toString();',
+              '        } catch (Throwable ignored) {',
+              '            return null;',
+              '        }',
+              '    }',
+              '}',
+          ])
+          p.write_text(code + "\n")
+          print("HmtvCrashDiag.java: created")
+
+          # ---------- 2. App.onCreate: 在已有 CrashHandler 之后再挂诊断处理器 ----------
+          # 顺序: CrashHandler.init() 先把自己设为默认处理器并记下系统默认; 我再
+          # install, 记下 CrashHandler 为前一个处理器。崩溃链: HmtvCrashDiag 写
+          # 固定名文件 -> CrashHandler 写 /sdcard/Download/tvbox_crash/ -> 系统默认。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/base/App.java")
+          t = read(p)
+          anchor = "\n".join([
+              '        // 崩溃日志: 全局捕获崩溃堆栈写入 /sdcard/Download/tvbox_crash/',
+              '        try {',
+              '            com.github.tvbox.osc.util.CrashHandler.getInstance().init();',
+              '        } catch (Throwable ignored) {',
+              '        }',
+          ])
+          assert t.count(anchor) == 1, "App CrashHandler init anchor not found"
+          hook = "\n".join([
+              '',
+              '        // HMTV v1.0.26 诊断版: 再挂一个崩溃记录器(只做加法)。写固定名文件到',
+              '        // App 专属目录(无需存储权限), 供下次启动弹框展示; 异常原样交给前一',
+              '        // 个处理器, 不改崩溃行为。',
+              '        try {',
+              '            com.github.tvbox.osc.util.HmtvCrashDiag.getInstance().install(this);',
+              '        } catch (Throwable ignored) {',
+              '        }',
+          ])
+          t = t.replace(anchor, anchor + hook, 1)
+          write(p, t)
+          print("App.onCreate: HmtvCrashDiag installed")
+
+          # ---------- 3. HomeActivity: 下次启动弹框展示上次崩溃记录 ----------
+          # 放在 init() 尾部 initData() 之后, 延时 1.5 秒(等首页起来; 若已自动进直播,
+          # 对话框挂在 HomeActivity 窗口上, 按返回回首页时可见)。只读展示, 不删文件;
+          # 同一份记录(Hawk 记文件 lastModified)只弹一次。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = read(p)
+          anchor = "\n".join([
+              '        initData();',
+              '    }',
+              '',
+              '    // takagen99: Added to allow read string',
+          ])
+          assert t.count(anchor) == 1, "HomeActivity init() tail anchor not found"
+          hook = "\n".join([
+              '        initData();',
+              '        // HMTV v1.0.26 诊断版: 下次启动若有上次崩溃记录, 弹框展示(只读, 不删文件)。',
+              '        mHandler.postDelayed(new Runnable() {',
+              '            @Override',
+              '            public void run() {',
+              '                showHmtvCrashDiagIfAny();',
+              '            }',
+              '        }, 1500);',
+              '    }',
+              '',
+              '    // takagen99: Added to allow read string',
+          ])
+          t = t.replace(anchor, hook, 1)
+          anchor2 = '    private void initView() {'
+          assert t.count(anchor2) == 1, "HomeActivity initView anchor not found"
+          method = "\n".join([
+              '    // HMTV v1.0.26 诊断版: 上次启动闪退过, 弹框展示崩溃记录(只读展示, 文件保留)。',
+              '    private void showHmtvCrashDiagIfAny() {',
+              '        try {',
+              '            java.io.File f = com.github.tvbox.osc.util.HmtvCrashDiag.getCrashFile(this);',
+              '            if (f == null) return;',
+              '            long ts = f.lastModified();',
+              '            long shown = Hawk.get(com.github.tvbox.osc.util.HmtvCrashDiag.SHOWN_KEY, 0L);',
+              '            if (shown == ts) return;',
+              '            String head = com.github.tvbox.osc.util.HmtvCrashDiag.readCrashHead(this, 25);',
+              '            if (head == null || head.length() == 0) return;',
+              '            if (isFinishing() || isDestroyed()) return;',
+              '            Hawk.put(com.github.tvbox.osc.util.HmtvCrashDiag.SHOWN_KEY, ts);',
+              '            String msg = "上次启动时 App 闪退了, 崩溃信息如下, 请截图发给开发者:\\n\\n" + head + "\\n文件位置:\\n" + f.getAbsolutePath() + "\\n(文件已保留, 不会自动删除; 若再次闪退会覆盖为最新记录)";',
+              '            new android.app.AlertDialog.Builder(this)',
+              '                    .setTitle("HMTV 启动崩溃记录")',
+              '                    .setMessage(msg)',
+              '                    .setPositiveButton("知道了", new android.content.DialogInterface.OnClickListener() {',
+              '                        @Override',
+              '                        public void onClick(android.content.DialogInterface dialog, int which) {',
+              '                            dialog.dismiss();',
+              '                        }',
+              '                    })',
+              '                    .setCancelable(true)',
+              '                    .show();',
+              '        } catch (Throwable ignored) {',
+              '        }',
+              '    }',
+              '',
+          ])
+          t = t.replace(anchor2, method + anchor2, 1)
+          write(p, t)
+          print("HomeActivity: crash dialog hooked")
+          print("v1.0.26 patch OK")
           PY
           grep -n "app_name\|app_source" app/src/main/res/values/strings.xml | head -3
           grep -n "app_name" app/src/main/res/values-zh/strings.xml
