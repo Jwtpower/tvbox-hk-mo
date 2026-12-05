@@ -856,3 +856,56 @@ D1（sLastConfigLiveUrl）、D3（Hawk API_URL 自愈）、D4（诊断脱敏+限
 **已完成的静态核对（均不涉及执行上游克隆内容）：** 工作流 YAML 解析通过；抽 heredoc（去 10 格缩进）py_compile 通过；1.0.34 节共 15 处锚点逐项核对通过——14 处在 patchtest32（1.0.32 已验证的源码）上 `count==1`（A2 parseJson 5 参头、A1 清列表行、A3 内嵌 loadLives、A4 占位去重、D0 writeConfigDiag 签名、D1 gen 行、D3a finishLiveLoad 头、D2 版本门单行、D3c 世代过期块、D3d 通知尾部、B1 复核成功行、B2 homeLiveState 声明、B3 LOADING 轮询行、B5 7.5 秒注释行）；B4（D2 缺口重试块）不在 patchtest32 里（它是 1.0.33 新增的），已核对它是 D2d 插入文本的子串且在其中 `count==1`。15 步的新代码花括号净变化全为 0、圆括号/方括号全平衡；新增 `hmtv*` 变量名在 patchtest32 里 0 撞车；1.0.34 未动 XML、未加新 R.id。**CI 编译是本轮真正的 Java 检验——构建 #34 若编译失败，以 CI 日志为准，不要只信本地核对。**
 
 **仍待做的验证（提交后）：** ①CI 构建 #34 成功；②dex 含新诊断字串（`live-request`、`live-version`、`live-finish`、`live-event`、`READY but no real live list`）与 1.0.34 标记；③**模拟器自测（新规矩）：把 1.0.34 的 arm64 包传到 TestingBot 同一会话（剩约 55 分钟），自己点一遍：启动 72 频道 → 点手动刷新源 → 频道必须还在（“已刷新”）→ 旋转两向 → 进直播返回首页仍在，诊断里应出现 `live-request`/`live-version`/`live-finish`/`live-event` 四行；④只有模拟器过了，再发用户真机验。**真机验收仍以用户为准，dex/CI/模拟器都不能代替用户真机那一眼。
+
+## v1.0.35（手动刷新不重建 ViewPager，2026-12-05 晚）
+
+### 模拟器实测 verdict（1.0.34，失败）
+
+Appetize.io 免费云模拟器（Pixel 7 / Android 13，免费套餐、未付费）：点红色“手动刷新源”后，同步时间 20:03→20:05（刷新执行了），但首页内容区立刻变空白：分组标签与频道网格全部消失。等 10 秒、20 秒仍空白；点左侧“直播”导航也不恢复；Inspector 层级显示 ViewPager 已无子元素。网格直到应用重启（下一会话）才恢复。**1.0.34 的修法没生效。**但诊断给了新线索：设置 → 诊断信息里四条新 live 行全在——`live-request`（url=https://cfg.jpower.cc.cd/hk-mo-tw.m3u force=false gen=2）、`live-version`（version=20261205 accepted=true valid=true）、`live-finish`（gen=2/2 httpOk=true valid=true versionOk=true commit=ok channels=0->72 state=1->2）、`live-event`（posted=true changed=true ok=true），另有 loadConfig outcome=success src=network。数据层提交成功、频道 0→72、事件发出去了，首页还是空的——问题从数据层挪到了视图层。
+
+其他项都过了：启动 72 频道全在；横竖屏切两次不崩，竖屏 2 列、横屏 5 列，网格正常重排；设置页和诊断信息都全；进 HOY TV 直播（羽毛球/体育画面）再返回，首页还在。TestingBot 免费额度本月已空（12 月实际只用了 21 分 6 秒，账号仍显示剩余 0 分钟，100-21=79 对不上，是 TestingBot 自己的数），1.0.34 改去 Appetize 测；1.0.35 仍走 Appetize（每月 30 分钟额度，6 个会话约 3 分钟/个，额度表始终显示剩余 30 分钟，未产生费用）。
+
+### 根因（两路调查员并行追查，已收敛）
+
+**不是数据层，是 ViewPager 换 adapter 时把首页 fragment 的视图摘掉了。**证据链（每步都有代码作证，完整报告在 `~/workspace/tvbox-hk-mo/HMTV-1.0.34-刷新空白根因调查-2026-12-05.md`）：
+
+1. 手动刷新必走 `getSort` → `sortResult` 观察者 → `initViewPager` 重建。`adjustSort` 里 `if (withMy) data.add(0, new SortData("my0", ...))`——不管列表多空永远补一个 "my0"，所以 sort 恒非空，`initViewPager` 每次刷新必跑。
+2. `initViewPager` 只 append、不清空、不判重：`fragments.add(UserFragment.newInstance(...))`，然后 `new HomePageAdapter(...)`、`mViewPager.setAdapter(pageAdapter)`。全仓搜不到任何 `fragments.clear()`。启动后是 `[UF#1]`，点一次刷新变 `[UF#1, UF#2]`，再点继续长。
+3. `setAdapter` → `removeAllViews()` 摘 view，且加不回去。这是 AndroidX `ViewPager.setAdapter` 的标准行为：替换已有 adapter 时先对旧页调 `destroyItem`，再 `removeAllViews()`。而 `HomePageAdapter.destroyItem` **没调 `super.destroyItem`**（那行被注释了），只 `hide(fragment)`。于是：view 被 `removeAllViews()` 从 ViewPager 摘掉（纯 ViewGroup 操作，FragmentManager 不知道）；`populate()` 时 `findFragmentByTag` 找到还在 Manager 里的 UF#1，调 `attach()`——但它从没被 `detach` 过，`attach()` 是空操作，`onCreateView` 不重跑；`BaseLazyFragment.onDestroyView` 只置 `isViewCreated=false`，不清缓存的 `rootView`。结果：位置 0 正在显示的页，其 view 处于“被 Manager 持有、但不在窗口层级”的孤儿状态——Inspector 看到的“ViewPager 已无子元素”就是它。
+4. 数据层成功、事件发出、重绘执行，只是填进了孤儿视图。`finishLiveLoad` 提交成功 → `postLiveChanged()` 发 `TYPE_HOME_LIVE_CHANGED` → 唯一订阅者 `UserFragment.refresh()` → `refreshHomeChannelGrid()` → `updateHomeChannelGridUI()`，`setNewData(72 台)` 确实执行了。但 `tvHotListForGrid` 是 `public static`，重绘操作的是已脱离窗口的 view，屏幕上什么都不变。`homeRefreshCheckRunnable` 的补发事件同样只重绘同一套孤儿视图，所以等 10 秒、20 秒、点“直播”导航都不恢复；只有重启（新进程、`fragments` 为空、只建一次 adapter、不走 `removeAllViews()`）能恢复。启动正常、刷新必空，区别只在“是不是第一次 `setAdapter`”，与数据无关——这也解释了 1.0.28（只拿盖子）、1.0.33（只修找不到地址）、1.0.34（Fix A 保数据 + Fix C 补事件）为什么都没修好：修的都不是这一层。
+
+### 两路独立复核的结论（已收敛，不建议按原三项捆绑）
+
+Gemini（对抗性）与 ChatGPT（第二意见，中档推理）各自独立追踪上游源码 + 补丁层，结论一致：
+
+- **根因大方向成立，但未完全证实。** 孤儿化机制在源码层面站得住，是目前最可能的解释；但缺一个判别实验——数据层空了、LoadSir 盖子（v1.0.28 机制）同症状未排除；“只有重启恢复”三种机制都符合，无判别力。调查员还遗漏了 fragments 列表膨胀与静态 view 引用这两个同等重要的共犯。
+- **原先三项捆绑修法全部否决，不建议按原文合入：**
+  - 修复 1（签名相同则跳过 initViewPager）：方向对，但原文写法有致命缺陷——观察者是先 `setNewData`、后调 `initViewPager`，按字面“拿 adjustSort 结果与当前 sortAdapter 数据比对”，两者是同一份刚写入的数据，签名恒等，连首次启动也会跳过，首页一开始就是空白的。能成立的写法只有比对前先快照旧签名、或单独存“上次建好的签名”。且只比 id 太粗（漏源 key、HOME_REC、videoList），治标不治本（排序真变了重建仍会孤儿化），跳过必须放在 `showSuccess()` 之后否则复活 v1.0.28 的盖子问题。
+  - 修复 2（fragments.clear() + destroyItem 调 super）：“产生全新 fragment”是错的——clear 清不掉 FragmentManager 里的旧 fragment，新 adapter 的 `instantiateItem(0)` 仍按 tag 找到旧的复用，`getItem(0)` 的新实例根本不会被 add；实际效果只是旧 fragment 被 detach 再 attach，且 BaseLazyFragment 返回缓存的同一个 rootView，所谓“全新”并不全新。改 destroyItem 是全局行为变更（切页丢滚动位置/焦点/懒加载状态，hide/show 与 detach 标志位混用可能留不一致状态），且 v1.0.30 的“进直播返回后网格仍空”不经过 setAdapter，修复 1/2 对此无效。
+  - 修复 3（type 改数值比较 + 诊断行）：前提在 main 分支材料里定位不到 Fix A 原文（build-apk.yml 极大，关键词检索无命中），且与本次空白无关——调查员自己的证据恰恰是数据层正常提交了 72 条、事件也发了。不同意捆进 v1.0.35，最多降级为独立的、可单独验证的加固任务。
+- **两路首选同一个最小修法：手动刷新根本不重建 ViewPager。** 只重新拉配置/台单数据，然后发事件让已有的 UserFragment 原地重画网格。实现上就是把“更新分类数据”和“重建 ViewPager”拆开：观察者里照常更新 sortAdapter，但 initViewPager 只在首次构建时执行。这样首次构建路径完全不动，不碰 adapter 生命周期，不引入 detach 的副作用。
+
+### 改动（工作流文件 v1.0.35 节；只做这一项，不加新 R.id、不动 XML、不加新 Activity）
+
+- **C1. initViewPager 只在首次构建时执行（核心修法，也是唯一改动）。** `initViewPager` 入口处加守卫：仅当 `mViewPager.getAdapter() == null`（还没有 adapter）时才往下走；已有 adapter 时直接 return。观察者照常更新 sortAdapter（`setNewData`），刷新只走数据事件（`TYPE_HOME_LIVE_CHANGED` → `UserFragment.refresh()` → `refreshHomeChannelGrid()` 原地重画，每次重读共享列表，台单变了能联动）。`refreshEmpty()` 的恢复路径不受影响：它调 `initViewPager(null)` 时若 adapter 为空仍可建；若 adapter 已存在但首页为空，靠事件重画恢复，不走重建。不用“签名比对”（两路评审都指出按原文写会恒等、连首次启动都跳过；且只比 id 太粗、漏源 key/HOME_REC/videoList）。
+- **不做的事：** 不碰 `HomePageAdapter.destroyItem`（不改 super、不动 hide/show）；不改 `ApiConfig.parseJson` 的 type 判断（Fix A 加固拆出，以后单独做）；不再加重试/轮询/补发事件（事件本来就发出去了）；不动 `loadLives` 的“先清后填”（`commitLiveList` 已有快照保护）；不动 `refreshEmpty()` / `skipNextUpdate`。
+
+### 保留（1.0.34 不动）
+
+1.0.34 的 A（非破坏性解析）、B（D2 缺口重试只在 IDLE 时补位 + 轮询 8 次 + 成功须 READY 与有真台单）、C（提交成功后无条件发事件）、D（live-request/live-version/live-finish/live-event 四行诊断）全部保留；D1（sLastConfigLiveUrl）、D3（Hawk API_URL 自愈）、D4（诊断脱敏+限大小）、D5（设置页“诊断信息”行）全部保留。台单、配置、Worker、版本戳、播放器、版式/样稿全不动。
+
+### 验收（模拟器自测，Appetize，1.0.35）
+
+1. 启动 → 首页 4 分组、72 台都在。
+2. 点“手动刷新源”→ **首页必须立刻仍有 72 台**（分组+网格都在），等 10 秒仍在；同步时间更新。这是主验收。
+3. 再点一次刷新 → 仍在（防 fragments 累积）。
+4. **台单变化模拟（用户 2026-12-05 22:09 明确要求）：** 用一个测试台单（频道数与正式台单不同、能一眼看出的）走一次刷新，网格必须变成测试台单的内容；再切回正式台单刷新，网格恢复 72 台。证明台单变了能联动。机制：`refreshHomeChannelGrid()` 每次都重读共享列表、`setNewData`，新台单会画出来；“不重建 ViewPager”不等于“不更新网格”。
+5. 横屏→竖屏→横屏：不崩，竖屏 2 列、横屏 5 列，首页仍在。
+6. 点 HOY TV 进直播再返回：首页仍在。
+7. 设置 → 诊断信息：四条 live 行都在；诊断里 `live-finish` 的 channels 应为 72->72（不再是 0->72）。
+
+### 验证（执行者，2026-12-05 晚）
+
+**已完成的静态核对（均不涉及执行上游克隆内容）：** 工作流 YAML 解析通过；抽 heredoc（去 10 格缩进）py_compile 通过；1.0.35 节锚点在 patchtest32（1.0.32 已验证的源码）上 `count==1`（C1 initViewPager 方法头 + 首行）；新代码花括号净变化 0、圆括号/方括号全平衡；1.0.35 未引入新 `hmtv*` 变量名（只复用 `mViewPager`，无撞车）；未带入 Fix 2（destroyItem）/ Fix 3（type 判断）的内容；1.0.35 未动 XML、未加新 R.id。**CI 编译是本轮真正的 Java 检验——构建 #35 若编译失败，以 CI 日志为准，不要只信本地核对。**
+
+**仍待做的验证（提交后）：** ①CI 构建 #35 成功；②dex 含 `v1.0.35` 标记与四条 live 诊断字串；③**模拟器自测（新规矩）：把 1.0.35 的 arm64 包传到 Appetize，自己点一遍上面 7 项验收（主验收是点刷新后首页立刻仍有 72 台；第 4 项台单变化模拟必须做）；④只有模拟器过了，再发用户真机验。**真机验收仍以用户为准，dex/CI/模拟器都不能代替用户真机那一眼。
