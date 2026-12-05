@@ -4042,6 +4042,40 @@ jobs:
           p.write_text(t)
           print("item_live_channel: num 60mm/24mm -> 40mm/16mm, name 22mm -> 15mm")
           print("v1.0.27 patch OK")
+          # ================= HMTV v1.0.28 (fix, 2026-12-05) =================
+          #   1) P0 1.0.27 回归: 点“手动刷新源”后首页全黑/全空, 一直不恢复。
+          #      原地重拉走 initData() 会调 showLoading(), 把 LoadingCallback
+          #      盖到内容区上; 盖子要靠 getSort 的 observer 调 showSuccess()
+          #      才拿掉, 一旦 observer 被 skipNextUpdate 吃掉就一直盖着。
+          #      修法: homeManualRefresh 分支里显式调 showSuccess(), 成功
+          #      失败都走得到(失败回调也把 dataInitOk/jarInitOk 置 true 再调
+          #      initData())。原地重拉本身不动, 不改回 CLEAR_TASK 重启。
+          #      1.0.27 的标题/转屏/列表三项修复与 1.0.26 诊断代码均不动。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = p.read_text()
+          old = "\n".join([
+              "            if (homeManualRefresh) {",
+              "                homeManualRefresh = false;",
+              "                useCacheConfig = true;",
+              "                boolean homeRefreshOk = com.github.tvbox.osc.api.ApiConfig.getConfigLoadOk();",
+          ])
+          assert t.count(old) == 1, "HomeActivity homeManualRefresh branch not found"
+          new = "\n".join([
+              "            if (homeManualRefresh) {",
+              "                homeManualRefresh = false;",
+              "                useCacheConfig = true;",
+              "                boolean homeRefreshOk = com.github.tvbox.osc.api.ApiConfig.getConfigLoadOk();",
+              "                // HMTV v1.0.28: 显式拿掉 LoadingCallback 盖子。原地重拉走 initData()",
+              "                // 会调 showLoading(), 盖子要靠 getSort 的 observer 调 showSuccess()",
+              "                // 才拿掉; 一旦 observer 被 skipNextUpdate 吃掉, 盖子一直盖着, 首页",
+              "                // 全黑/全空。这里直接调, 成功失败都走得到, showSuccess() 幂等,",
+              "                // observer 万一也触发了再调一次无害。",
+              "                try { showSuccess(); } catch (Throwable ignored) {}",
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("HomeActivity: manual refresh showSuccess (v1.0.28)")
+          print("v1.0.28 patch OK")
           PY
           grep -n "app_name\|app_source" app/src/main/res/values/strings.xml | head -3
           grep -n "app_name" app/src/main/res/values-zh/strings.xml

@@ -532,3 +532,25 @@ P1：⑤ joinFlight 分支加 !force 判断（ChatGPT P1-1）；⑥ finishLiveLo
 真机验收（用户按此验）：① 点手动刷新源：不退出、来源时间更新、网格刷新、Toast“已刷新”；② 切台湾组：标题“台湾 共 20 个频道”完整在网格上方、中间有空隙，再切香港/澳门/国内都不重叠，横竖屏切换后也不重叠；③ 横屏转竖屏：视频占满宽度、无大黑边小窗，列表可用，转回横屏不斜着卡；④ 直播列表：TVB Plus、TVB1、TVB亚洲武侠等全称可见，横竖屏都全。另跑 1.0.25 验收清单回归（E1/E3/E4、A2–A6、B2、C1/C2、R4/R5、C3/C4、竖屏 2 列、无 VPN）。
 
 待办：主代理复核 → 提交（build-apk.yml + 本方案文档两笔）→ 手动触发构建 #27 → 验包交付（arm64/armv7 文件形式）。
+
+### v1.0.28 修复版（2026-12-05，修 1.0.27 引入的回归）
+
+背景：1.0.27 已交付（构建 #27，13:47 成功），用户装好点“手动刷新源”后首页变全黑/全空——只有侧栏和红色按钮，分组、正在播放、台单网格全没了，一直不恢复（用户截图，竖屏，13:53；用户确认“点了，就这样了”）。退出问题确实修掉了（不再退到桌面），但首页内容回不来了。
+
+根因（主代理在 patchtest27b 上逐行核对）：原地重拉走 `initData()`，它在 `dataInitOk && jarInitOk` 为假时调 `showLoading()`，经 BaseActivity 的 mLoadService（LoadSir，注册在 contentLayout 上）把 LoadingCallback 盖到内容区上；盖子要靠 `sourceViewModel.sortResult` 的 observer（`initViewModel` 里注册）调 `showSuccess()` 才拿掉。但 observer 开头有 `if (skipNextUpdate) { skipNextUpdate = false; return; }`——一旦这次更新被 skipNextUpdate 吃掉，observer 直接 return，`showSuccess()` 一次都不触发，盖子就一直盖着。侧栏和红色按钮不在 contentLayout 里，所以还看得见；内容区（分组、正在播放、网格）全被盖住，看起来全黑/全空。
+
+修法（只改这一环，HomeActivity.java，`initData()` 里 `dataInitOk && jarInitOk` 分支下的 `homeManualRefresh` 子分支）：在该分支里显式调 `showSuccess()`（BaseActivity 的 protected 方法，HomeActivity 可直接调；方法体已判空 mLoadService），放在 Toast 之前、return 之前，`try { showSuccess(); } catch (Throwable ignored) {}` 包住。为什么这就够了：该分支在成功和失败都会走到（失败时 error 回调把 dataInitOk/jarInitOk 置 true 再调 `initData()`，同样进这个分支），所以只改一处就同时覆盖成功与失败；`showSuccess()` 是幂等的（LoadSir 的 showSuccess 重复调用无害），observer 万一也触发了再调一次没事；盖子拿掉后 RefreshEvent 已发出的网格更新照常显示。原地重拉本身不动（不改回 CLEAR_TASK 重启），Toast“已刷新”/“刷新失败，请稍后重试”、useCacheConfig 复位 true、留在首页不自动进直播、1 秒防连点、try/catch 全保留。1.0.27 的标题（bottomMargin/requestLayout）、转屏（onConfigurationChanged）、列表（vs_480/40mm/15mm）三项修复与 1.0.26 诊断代码（HmtvCrashDiag）均不动。
+
+验证（`~/workspace/patchtest28` 全新克隆 @ 4d41b03）：
+
+- 全链补丁测试通过，打印 `v1.0.28 patch OK` 及全部历史标记（v1.0.23 / v1.0.25 / v1.0.26 / v1.0.27）；YAML 解析通过；heredoc 抽取 4024 行；补丁脚本 `py_compile` 通过。
+- 锚点：`if (homeManualRefresh) {` + 3 行在打好补丁的克隆上 count 1（assert 通过）；新增的 `showSuccess()` 调用在分支内、Toast 之前、return 之前（HomeActivity:662），全文件新增调用恰好 1 处；其余两处 showSuccess（observer:589、refreshEmpty:1080）是原有的。
+- 打好补丁的克隆上核对：1.0.27 三项修复仍在（标题 bottomMargin 1 处、onConfigurationChanged 3 处、vs_480 1 处、40mm 1 处）；HmtvCrashDiag.java 在、App.java 引用在；版本戳 20261205 与 cfg-only 镜像均在。
+- 括号平衡：状态机分词器（正确跳过 `//`、`/* */` 注释及字符串/字符字面量）重算，三文件 brace depth 全 0（上游 pristine / patchtest28 均为 0，v1.0.28 新增代码净增 0）。两 XML well-formed。
+- 未验：整类 javac 编译（HomeActivity 依赖太多，只能靠 CI）；真机行为须用户验。CI 编译仍是真检验。
+
+残留风险：盖子拿掉后网格是否立即完整显示，取决于 RefreshEvent 已发出的更新是否已应用——理论上已发出，须手机确认；若点刷新后网格仍空，说明还有别的盖子/状态问题，需再查。`showSuccess()` 在分支里只调一次，若 LoadSir 内部状态异常（极罕见），盖子仍可能残留。
+
+真机验收（用户按此验）：点手动刷新源：不退出、提示“已刷新”、首页内容完整回来（分组、正在播放、网格都在）；再点一次同样正常；切台湾组标题不重叠、转竖屏、列表全称按 1.0.27 验收项复核。另跑 1.0.25 验收清单回归。
+
+待办：主代理复核 → 提交（build-apk.yml + 本方案文档两笔）→ 手动触发构建 #28 → 验包交付（arm64/armv7 文件形式）。
