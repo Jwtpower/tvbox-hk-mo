@@ -5344,6 +5344,309 @@ jobs:
           p.write_text(t)
           print("HomeActivity: manual refresh force live reload + delayed verify (v1.0.30)")
           print("v1.0.30 patch OK")
+          # ================= HMTV v1.0.31 (urgent fix, 2026-12-05) =================
+          #   用户真机 1.0.30（Samsung SM-S9380 / Android 16）证实三处回归：
+          #   1) 点“手动刷新源”弹“源地址为空”，随后首页全空、设置页频道总数 0 台，看不了；
+          #   2) 转屏闪退：GridLayout.setColumnCount 抛 IllegalArgumentException
+          #      （columnCount 必须 >= 最大列下标+span），HMTV-crash.txt 15:49:25；
+          #   3) 设置页“配置源”行点不动——1.0.29 D 改成只读信息页后 ApiDialog 再无入口，
+          #      配置地址丢了用户在 App 里改不了。
+          #   根因（代码可证，详见方案文档 v1.0.31 节）：
+          #   1) ConfigManager.syncLegacyApiUrl() 在无启用配置时把 "" 写进 Hawk API_URL；
+          #      此后 Hawk.get(API_URL, 默认值) 读到 "" 而不是默认值，resolveApiUrl 返回 ""，
+          #      loadConfig 报“源地址为空”；崩溃重启后配置从未加载，频道 0 台。
+          #      修法：resolveApiUrl 空地址退回内嵌默认值；syncLegacyApiUrl 不写空地址；
+          #      刷新失败时若内存已有真台单，补发事件保住旧台单、不清零。
+          #   2) 1.0.29 A3 的 GridLayout 分组卡片：横屏 4 列时卡片占 0-3 列，转屏竖屏改 2 列
+          #      直接 setColumnCount 会校验现有子项列下标而抛异常。修法：改列数前先
+          #      removeAllViews，再设列数，再重建卡片（两方向转屏都不崩）。
+          #   3) 设置页配置源行加点击，打开既有 ApiDialog 改地址；其它 4 行保持只读。
+          # B1: ApiConfig.resolveApiUrl — 空地址退回内嵌默认值，永不返回空。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          old = "\n".join([
+              '    private String resolveApiUrl() {',
+              '        String apiUrl = Hawk.get(HawkConfig.API_URL, HomeActivity.getRes().getString(R.string.app_source));',
+              '        List<ConfigBean> enabledConfigs = ConfigManager.getEnabledConfigs();',
+              '        if (!enabledConfigs.isEmpty()) {',
+              '            String cfgApi = enabledConfigs.get(0).apiUrl;',
+              '            if (cfgApi != null && !cfgApi.trim().isEmpty()) {',
+              '                apiUrl = cfgApi.trim();',
+              '            }',
+              '        }',
+              '        return apiUrl;',
+              '    }',
+          ])
+          assert t.count(old) == 1, "ApiConfig resolveApiUrl not found"
+          new = "\n".join([
+              '    private String resolveApiUrl() {',
+              '        String apiUrl = Hawk.get(HawkConfig.API_URL, HomeActivity.getRes().getString(R.string.app_source));',
+              '        List<ConfigBean> enabledConfigs = ConfigManager.getEnabledConfigs();',
+              '        if (!enabledConfigs.isEmpty()) {',
+              '            String cfgApi = enabledConfigs.get(0).apiUrl;',
+              '            if (cfgApi != null && !cfgApi.trim().isEmpty()) {',
+              '                apiUrl = cfgApi.trim();',
+              '            }',
+              '        }',
+              '        // HMTV v1.0.31: 永不返回空地址。syncLegacyApiUrl() 曾在无启用配置时把 "" 写进',
+              '        // Hawk，之后 Hawk.get(API_URL, 默认值) 读到 "" 而不是默认值，loadConfig 报',
+              '        // “源地址为空”，刷新后频道归零（2026-12-05 用户真机 1.0.30）。空地址一律',
+              '        // 退回内嵌默认值（cfg.jpower.cc.cd/tvbox-config.json）。',
+              '        if (apiUrl == null || apiUrl.trim().isEmpty()) {',
+              '            try { apiUrl = HomeActivity.getRes().getString(R.string.app_source); } catch (Throwable ignored) {}',
+              '            if (apiUrl == null) apiUrl = "";',
+              '        }',
+              '        return apiUrl;',
+              '    }',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ApiConfig: resolveApiUrl never-empty fallback (v1.0.31 B1)")
+          # B2: ConfigManager.syncLegacyApiUrl — 无启用配置时不写空地址，不再毒化 Hawk。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/util/ConfigManager.java")
+          t = p.read_text()
+          old = "\n".join([
+              '    private static void syncLegacyApiUrl() {',
+              '        List<ConfigBean> enabled = getEnabledConfigs();',
+              '        String api = enabled.isEmpty() ? "" : enabled.get(0).apiUrl;',
+              '        if (api == null) api = "";',
+              '        Hawk.put(HawkConfig.API_URL, api.trim());',
+              '    }',
+          ])
+          assert t.count(old) == 1, "ConfigManager syncLegacyApiUrl not found"
+          new = "\n".join([
+              '    private static void syncLegacyApiUrl() {',
+              '        List<ConfigBean> enabled = getEnabledConfigs();',
+              '        String api = enabled.isEmpty() ? "" : enabled.get(0).apiUrl;',
+              '        if (api == null) api = "";',
+              '        api = api.trim();',
+              '        // HMTV v1.0.31: 无启用配置时不写空地址。旧逻辑把 "" 写进 Hawk，之后',
+              '        // resolveApiUrl 读到 "" 而不是内嵌默认值，loadConfig 报“源地址为空”，',
+              '        // 刷新后频道归零（2026-12-05 用户真机 1.0.30）。只在有真实地址时写。',
+              '        if (api.isEmpty()) return;',
+              '        Hawk.put(HawkConfig.API_URL, api);',
+              '    }',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ConfigManager: syncLegacyApiUrl never writes empty (v1.0.31 B2)")
+          # B3: UserFragment.onConfigurationChanged — 转屏改列数前先清空子项再重建卡片。
+          #   1.0.29 A3 把分组栏改成 GridLayout（横 4 列 / 竖 2 列），转屏时只调
+          #   setColumnCount。GridLayout.setColumnCount 会校验现有子项的列下标；
+          #   横屏 4 列时卡片占 0-3 列，竖屏改 2 列直接调会抛 IllegalArgumentException
+          #   （columnCount 必须 >= 最大列下标+span），2026-12-05 15:49 用户真机转屏闪退。
+          #   修法：先 removeAllViews 再设列数，再重建卡片。buildHomeGroupTabs 自带签名
+          #   去重：刚清空后 childCount 为 0，不会提前返回，一定重建。两方向都不崩。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/fragment/UserFragment.java")
+          t = p.read_text()
+          old = "\n".join([
+              '    public void onConfigurationChanged(android.content.res.Configuration newConfig) {',
+              '        super.onConfigurationChanged(newConfig);',
+              '        applyHomeGridSpanCount();',
+              '        // HMTV v1.0.29: 转屏同步改分组列数(横 4 / 竖 2), 卡片不重建, 只改列数重排。',
+              '        if (homeTabScroll != null) {',
+              '            homeTabScroll.setColumnCount(homeGroupGridColumns());',
+              '            homeTabScroll.requestLayout();',
+              '        }',
+              '    }',
+          ])
+          assert t.count(old) == 1, "UserFragment onConfigurationChanged not found"
+          new = "\n".join([
+              '    public void onConfigurationChanged(android.content.res.Configuration newConfig) {',
+              '        super.onConfigurationChanged(newConfig);',
+              '        applyHomeGridSpanCount();',
+              '        // HMTV v1.0.31: 转屏改列数前先清空子项再重建卡片。GridLayout.setColumnCount',
+              '        // 会校验现有子项的列下标；横屏 4 列时卡片占 0-3 列，竖屏改 2 列直接调会抛',
+              '        // IllegalArgumentException（columnCount 必须 >= 最大列下标+span），',
+              '        // 2026-12-05 15:49 用户真机转屏闪退（HMTV-crash.txt）。先 removeAllViews',
+              '        // 再设列数，再重建卡片，两方向转屏都不崩。buildHomeGroupTabs 自带签名去重：',
+              '        // 刚清空后 childCount 为 0，不会提前返回，一定重建。',
+              '        if (homeTabScroll != null) {',
+              '            try {',
+              '                homeTabScroll.removeAllViews();',
+              '                homeTabScroll.setColumnCount(homeGroupGridColumns());',
+              '                homeTabScroll.requestLayout();',
+              '            } catch (Throwable ignored) {}',
+              '            try { buildHomeGroupTabs(); } catch (Throwable ignored) {}',
+              '            try { updateHomeTabHighlight(); } catch (Throwable ignored) {}',
+              '        }',
+              '    }',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("UserFragment: onConfigurationChanged clear-then-recount (v1.0.31 B3)")
+          # B4: UserFragment.setupHomeChannelGrid 复用分支 — 改列数前同样先清空子项。
+          #   视图重建时复用到带子项的旧 GridLayout，若方向变了列数减小，直接
+          #   setColumnCount 同样会抛（与 B3 同一根因）。清空后设列数，卡片随后由
+          #   buildHomeGroupTabs 重建。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/fragment/UserFragment.java")
+          t = p.read_text()
+          old = "\n".join([
+              '            if (existingBar instanceof android.widget.GridLayout) {',
+              '                homeTabScroll = (android.widget.GridLayout) existingBar;',
+              '                homeTabScroll.setColumnCount(homeGroupGridColumns());',
+              '            } else {',
+          ])
+          assert t.count(old) == 1, "UserFragment group bar reuse branch not found"
+          new = "\n".join([
+              '            if (existingBar instanceof android.widget.GridLayout) {',
+              '                homeTabScroll = (android.widget.GridLayout) existingBar;',
+              '                // HMTV v1.0.31: 复用旧 GridLayout 改列数前先清空子项，理由同 B3',
+              '                //（setColumnCount 会校验现有子项列下标，列数减小时抛异常）。',
+              '                try { homeTabScroll.removeAllViews(); } catch (Throwable ignored) {}',
+              '                homeTabScroll.setColumnCount(homeGroupGridColumns());',
+              '            } else {',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("UserFragment: group bar reuse clear-then-recount (v1.0.31 B4)")
+          # B5: HomeActivity 延时复核 runnable — 配置失败时保住内存里已有的真台单。
+          #   1.0.30 的复核在配置失败时只报 Toast；若用户此前已有台单在内存里，刷新
+          #   失败不应让网格空着。失败时若 hasRealLiveList() 为真，补发一次
+          #   TYPE_HOME_LIVE_CHANGED 让网格重绘旧台单（updateHomeChannelGridUI 幂等），
+          #   再报失败 Toast。没有真台单时无事可保，只报 Toast。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = p.read_text()
+          old = "\n".join([
+              '                if (!com.github.tvbox.osc.api.ApiConfig.getConfigLoadOk()) {',
+              '                    try { android.widget.Toast.makeText(HomeActivity.this, "刷新失败，请稍后重试", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}',
+              '                    return;',
+              '                }',
+          ])
+          assert t.count(old) == 1, "HomeActivity refresh-check config-fail branch not found"
+          new = "\n".join([
+              '                if (!com.github.tvbox.osc.api.ApiConfig.getConfigLoadOk()) {',
+              '                    // HMTV v1.0.31: 刷新失败不破坏已有台单。若内存里已有真台单，补发一次',
+              '                    // 事件让网格重绘旧台单（不要清成 0 台）；只报失败 Toast。',
+              '                    try {',
+              '                        if (com.github.tvbox.osc.api.ApiConfig.hasRealLiveList()) {',
+              '                            org.greenrobot.eventbus.EventBus.getDefault().post(new com.github.tvbox.osc.event.RefreshEvent(com.github.tvbox.osc.event.RefreshEvent.TYPE_HOME_LIVE_CHANGED));',
+              '                        }',
+              '                    } catch (Throwable ignored) {}',
+              '                    try { android.widget.Toast.makeText(HomeActivity.this, "刷新失败，请稍后重试", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}',
+              '                    return;',
+              '                }',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("HomeActivity: failed refresh keeps old live list (v1.0.31 B5)")
+          # B6: SettingActivity.addSettingRow — 返回行 view，供配置源行挂点击。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/SettingActivity.java")
+          t = p.read_text()
+          old = "    private void addSettingRow(android.widget.LinearLayout root, String name, String desc, String value) {"
+          assert t.count(old) == 1, "SettingActivity addSettingRow signature not found"
+          new = "    private android.widget.LinearLayout addSettingRow(android.widget.LinearLayout root, String name, String desc, String value) {"
+          t = t.replace(old, new, 1)
+          old = "\n".join([
+              '        row.addView(tvValue, valueLp);',
+              '        root.addView(row, rowLp);',
+              '    }',
+          ])
+          assert t.count(old) == 1, "SettingActivity addSettingRow end not found"
+          new = "\n".join([
+              '        row.addView(tvValue, valueLp);',
+              '        root.addView(row, rowLp);',
+              '        return row;',
+              '    }',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("SettingActivity: addSettingRow returns row (v1.0.31 B6)")
+          # B7: SettingActivity.initView — 配置源行可点，打开既有 ApiDialog 改配置地址。
+          #   1.0.29 D 把设置页改成只读信息页后 ApiDialog 再无入口，配置地址一旦丢了
+          #   用户在 App 里改不了（用户 2026-12-05 真机：“设置中的配置源也无法点选”）。
+          #   其它 4 行保持只读（样稿如此）。ApiDialog 构造时从 Hawk 预填当前地址，
+          #   改完点确定经 applyNewConfigApi 保存并同步到配置列表，回首页点手动刷新源生效。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/SettingActivity.java")
+          t = p.read_text()
+          old = '        addSettingRow(root, "配置源", "频道配置与台单由此地址拉取", getConfigSourceHostText());'
+          assert t.count(old) == 1, "SettingActivity config source row call not found"
+          new = "\n".join([
+              '        android.widget.LinearLayout configSourceRow = addSettingRow(root, "配置源", "频道配置与台单由此地址拉取", getConfigSourceHostText());',
+              '        // HMTV v1.0.31: 配置源行可点 —— 打开既有 ApiDialog 改配置地址。1.0.29 D',
+              '        // 把设置页改成只读信息页后 ApiDialog 再无入口，配置地址一旦丢了用户在 App',
+              '        // 里改不了。其它 4 行保持只读（样稿如此）。ApiDialog 构造时从 Hawk 预填',
+              '        // 当前地址，改完点确定经 applyNewConfigApi 保存并同步到配置列表，回首页',
+              '        // 点手动刷新源生效。',
+              '        try {',
+              '            configSourceRow.setClickable(true);',
+              '            configSourceRow.setOnClickListener(new android.view.View.OnClickListener() {',
+              '                @Override',
+              '                public void onClick(android.view.View v) {',
+              '                    try {',
+              '                        com.github.tvbox.osc.ui.dialog.ApiDialog dialog = new com.github.tvbox.osc.ui.dialog.ApiDialog(SettingActivity.this);',
+              '                        dialog.setOnListener(new com.github.tvbox.osc.ui.dialog.ApiDialog.OnListener() {',
+              '                            @Override',
+              '                            public void onchange(String api) {',
+              '                                applyNewConfigApi(api);',
+              '                            }',
+              '                        });',
+              '                        dialog.show();',
+              '                    } catch (Throwable ignored) {}',
+              '                }',
+              '            });',
+              '        } catch (Throwable ignored) {}',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("SettingActivity: config source row opens ApiDialog (v1.0.31 B7)")
+          # B8: SettingActivity.applyNewConfigApi — ApiDialog 回来的新地址落盘。
+          #   写进配置列表（首条启用/主页配置，没有就新建）并同步 Hawk API_URL，否则
+          #   下次 syncLegacyApiUrl 会用旧/空值把新地址覆盖掉。用户手改的地址不是内嵌
+          #   地址时改名“手动配置”，免得 migrateFromLegacy 又把它钉回内嵌地址。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/SettingActivity.java")
+          t = p.read_text()
+          old = "\n".join([
+              '    // 行 1 配置源: ApiConfig.getConfigSourceHost() 读 CONFIG_MIRRORS 表实值(最近同步线路, 无记录取首位)。',
+              '    private String getConfigSourceHostText() {',
+          ])
+          assert t.count(old) == 1, "SettingActivity getConfigSourceHostText anchor not found"
+          new = "\n".join([
+              '    // HMTV v1.0.31: ApiDialog 回来的新配置地址 —— 写进配置列表（首条启用/主页配置，',
+              '    // 没有就新建）并同步 Hawk API_URL，否则下次 syncLegacyApiUrl 会用旧/空值覆盖。',
+              '    // 用户手改的地址不是内嵌地址时改名“手动配置”，免得 migrateFromLegacy 又把它',
+              '    // 钉回内嵌地址。',
+              '    private void applyNewConfigApi(String api) {',
+              '        try {',
+              '            String newApi = api == null ? "" : api.trim();',
+              '            if (newApi.isEmpty()) return;',
+              '            java.util.List<com.github.tvbox.osc.bean.ConfigBean> configs = com.github.tvbox.osc.util.ConfigManager.getConfigs();',
+              '            com.github.tvbox.osc.bean.ConfigBean target = null;',
+              '            String homeId = com.github.tvbox.osc.util.ConfigManager.getHomeConfigId();',
+              '            if (homeId != null && !homeId.isEmpty()) {',
+              '                for (com.github.tvbox.osc.bean.ConfigBean cb : configs) {',
+              '                    if (cb != null && homeId.equals(cb.id)) { target = cb; break; }',
+              '                }',
+              '            }',
+              '            if (target == null) {',
+              '                for (com.github.tvbox.osc.bean.ConfigBean cb : configs) {',
+              '                    if (cb != null && cb.enabled) { target = cb; break; }',
+              '                }',
+              '            }',
+              '            if (target == null) {',
+              '                target = new com.github.tvbox.osc.bean.ConfigBean("手动配置", newApi);',
+              '                configs.add(target);',
+              '                com.github.tvbox.osc.util.ConfigManager.setHomeConfigId(target.id);',
+              '            }',
+              '            target.apiUrl = newApi;',
+              '            target.enabled = true;',
+              '            String baked = "";',
+              '            try { baked = getString(com.github.tvbox.osc.R.string.app_source); } catch (Throwable ignored) {}',
+              '            if (baked == null) baked = "";',
+              '            if (!newApi.equals(baked.trim()) && "默认配置".equals(target.name)) target.name = "手动配置";',
+              '            com.github.tvbox.osc.util.ConfigManager.saveConfigs(configs);',
+              '            com.orhanobut.hawk.Hawk.put(com.github.tvbox.osc.util.HawkConfig.API_URL, newApi);',
+              '            try { android.widget.Toast.makeText(this, "配置地址已更新，回首页点手动刷新源生效", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}',
+              '        } catch (Throwable ignored) {}',
+              '    }',
+              '',
+              '    // 行 1 配置源: ApiConfig.getConfigSourceHost() 读 CONFIG_MIRRORS 表实值(最近同步线路, 无记录取首位)。',
+              '    private String getConfigSourceHostText() {',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("SettingActivity: applyNewConfigApi helper (v1.0.31 B8)")
+          print("v1.0.31 patch OK")
           PY
           grep -n "app_name\|app_source" app/src/main/res/values/strings.xml | head -3
           grep -n "app_name" app/src/main/res/values-zh/strings.xml
