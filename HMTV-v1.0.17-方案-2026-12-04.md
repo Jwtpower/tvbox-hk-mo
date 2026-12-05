@@ -475,3 +475,35 @@ P1：⑤ joinFlight 分支加 !force 判断（ChatGPT P1-1）；⑥ finishLiveLo
 验证（修订轮，`~/workspace/tvbox-hk-mo/build/verify-v1025r/`）：全链 patchtest25b @ 4d41b03 打印 `v1.0.25 patch OK`（新步骤 shape_user_home / item_source_tag 均在）；括号原始计数 delta 全 0（LivePlayActivity +1 是上游原有）；两 XML well-formed；Java 实测 38/38（R1 版本 21 项、R2 分组 7 项、R3 迁移 10 项，方法均从打好补丁的克隆逐字抽取、stub Hawk/bean）。
 
 已知残留：ApiConfig.java 第 162 行有条 v1.0.16 时期的旧注释（“then jsDelivr / fastly / gcore / raw as fallbacks”），与现状不符，是纯注释问题，本轮未动，留主代理定。真机验收重点不变（清单 A–E），另加：R1 新装机拒旧台单、R2 选台湾后重启仍是台湾、R4 遥控焦点可见、R5 角标样式、R3 cfg 断时不 fallback 到旧台单。
+
+### v1.0.26 诊断版（2026-12-05，抓 1.0.25 启动闪退的真实堆栈）
+
+背景：1.0.25（构建 #25，head 3058f3b）交付后，用户从 1.0.24 覆盖安装到 arm64 手机，点图标闪一下退回桌面；安装时已清缓存仍闪退。服务器侧已验正常（cfg 配置与带戳台单都通），用户明确不是请求/版本校验问题。主代理逐段复查 1.0.25 启动代码（迁移、版本校验、分组恢复、新按钮、新界面、角标、直播页入口）全部有防崩处理，没找到一眼能看出的崩溃点——必须抓真实堆栈，不能再靠猜。
+
+关键发现（写补丁时核实）：上游本来就有 CrashHandler（`app/src/main/java/com/github/tvbox/osc/util/CrashHandler.java`，上游 HEAD 4d41b03 原生，不是 HMTV 补丁；App.onCreate 第 99 行调用），崩溃写入 `/sdcard/Download/tvbox_crash/crash_<时间戳>.log`，并链到系统默认处理器。也就是说 1.0.25 的崩溃日志可能已经在用户手机上——先让用户用文件管理器看这个目录，比等新版更快。但它写公共 Download 目录，Android 11+ 无存储权限会静默失败（写失败直接忽略），所以这版再加一份不依赖任何权限的固定名文件。
+
+改动（只做加法，不改任何 1.0.25 行为、不回退任何内容）：
+
+- **新文件 `HmtvCrashDiag.java`**（`com.github.tvbox.osc.util`）：全局未捕获异常处理器。`install(ctx)` 记下当前默认处理器并把自己设为默认；`uncaughtException` 先把“时间 / App 版本（PackageManager 读 versionName）/ Android 版本 + 机型 / 线程 / 异常类名+信息 / 完整堆栈（含 Caused by 链）”覆盖写入固定名文件 `HMTV-crash.txt` 两份——App 专属外部目录（无需存储权限，文件管理器可见）与 App 内部目录（兜底），再原样交给前一个处理器（CrashHandler → 系统默认），不吞崩溃；前一个处理器为空时直接 killProcess。另有静态方法 `getCrashFile(ctx)`（优先外部文件）与 `readCrashHead(ctx, 25)`（读前 25 行）。
+- **App.onCreate**：在已有 CrashHandler init 的 try/catch 块之后再 install（崩溃链：HmtvCrashDiag 写固定名文件 → CrashHandler 写 /sdcard/Download/tvbox_crash/ → 系统默认）。全限定类名已核对（App 在 `com.github.tvbox.osc.base` 包；CrashHandler 在 `com.github.tvbox.osc.util` 包——均为上游原文）。
+- **HomeActivity**：`init()` 尾部 `initData()` 之后延时 1.5 秒调 `showHmtvCrashDiagIfAny()`（若已自动进直播，对话框挂在 HomeActivity 窗口上，按返回回首页时可见）。方法逻辑：有文件且未展示过（Hawk 记文件 lastModified，同一份只弹一次）→ 读前 25 行 → 弹 AlertDialog（标题“HMTV 启动崩溃记录”，内容为提示语 + 前 25 行 + 文件绝对路径 + 保留说明，按钮“知道了”）→ 文件保留不删除。全程 try/catch，`isFinishing()/isDestroyed()` 守卫。不新增 R.id（全限定类名 + 代码创建，无布局改动）。
+
+用户手机上的诊断文件确切路径：
+
+- 主文件：`/sdcard/Android/data/com.jwtpower.hkbox/files/HMTV-crash.txt`（文件管理器可见，无需任何权限）
+- 兜底：`/data/data/com.jwtpower.hkbox/files/HMTV-crash.txt`（无 root 看不到，仅作备份）
+- 旧处理器（1.0.25 已有）：`/sdcard/Download/tvbox_crash/crash_<时间戳>.log`（可能已有 1.0.25 的崩溃，先查这个）
+
+对话框确切文案：标题“HMTV 启动崩溃记录”；正文“上次启动时 App 闪退了, 崩溃信息如下, 请截图发给开发者:”换两行 + 文件前 25 行 + “文件位置:”换行 + 绝对路径 + “(文件已保留, 不会自动删除; 若再次闪退会覆盖为最新记录)”；按钮“知道了”。
+
+验证（`~/workspace/patchtest26` 全新克隆 @ 4d41b03；验证架 `~/workspace/tvbox-hk-mo/build/verify-v1026/`）：
+
+- 全链补丁测试通过，打印 `v1.0.26 patch OK`（及全部历史标记 v1.0.17–v1.0.25）；YAML 解析通过；heredoc 段内缩进全为 10 格。
+- 锚点：App CrashHandler init ×1、HomeActivity init() 尾部 ×1、initView ×1，均唯一；`Hawk.get(..., 0L)` 用法上游已有（ApiConfig:248、UserFragment:840）。
+- 生成的 Java：HmtvCrashDiag.java 177 行，`\n` 转义 12 处 + HomeActivity 消息行 5 处全部正确落地（无跨行断裂的字符串字面量）；三文件括号/圆括号平衡，相对上游 HEAD delta 全 0。
+- javac 17 实测（Android stub）：HmtvCrashDiag.java 编译通过；功能冒烟：FakeContext 下 install 后抛未捕获异常，两份文件均写入（403 字节，内容含异常/版本/线程/机型/包名），前一个处理器被正确调用（链不断），getCrashFile/readCrashHead 正常。
+- 未验：HomeActivity 新增方法的整类编译（依赖太多，只能靠 CI）；真机行为（对话框在自动进直播时的可见时机、文件管理器能否看到外部文件）须用户真机确认。CI 编译仍是真检验。
+
+残留风险：若闪退是 native 崩溃（.so 层）或发生在 Application.onCreate 之前（super.onCreate），Java 处理器抓不到；若 App 在安装后首次启动前就被系统杀掉，也无记录。1.0.26 仍闪退时，用户可直接发 `/sdcard/Android/data/com.jwtpower.hkbox/files/HMTV-crash.txt`（或 Download/tvbox_crash/ 下的旧日志）。
+
+待办：主代理复核 → 提交（build-apk.yml + 本方案文档两笔）→ 手动触发构建 #26 → 验包交付（arm64/armv7 文件形式）。1.0.26 是诊断版，拿到堆栈修掉真因后再发修复版；诊断代码是否保留到后续版本，等主代理定。
