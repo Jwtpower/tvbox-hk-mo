@@ -4076,6 +4076,1094 @@ jobs:
           p.write_text(t)
           print("HomeActivity: manual refresh showSuccess (v1.0.28)")
           print("v1.0.28 patch OK")
+          # ================= HMTV v1.0.29 (layout align + prune, 2026-12-05) =================
+          #   样稿: ts-spaces/hmtv-shou-ye-yang-gao/audits/latest/screenshot.png (1440x900 深色,
+          #   已定版式)。实机 1.0.27 有 6 处走样(拼图 hmtv-duibi-2026-12-05.png)。
+          #   本节只动首页版式 + 阉割非直播入口 + 底部提示行 + 设置页重建（D）; 不动直播播放/收藏,
+          #   不动 1.0.26 诊断、1.0.27 标题/转屏/列表、1.0.28 showSuccess; 不改台单与配置。
+          #   A1 刷新 pill 改内容宽 + 右侧同步时间 (HomeActivity.java)
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = p.read_text()
+          old = "\n".join([
+              "    boolean homeManualRefresh = false;",
+              "    long homeRefreshLastTapMs = 0L;",
+          ])
+          assert t.count(old) == 1, "HomeActivity refresh fields not found"
+          new = "\n".join([
+              "    boolean homeManualRefresh = false;",
+              "    long homeRefreshLastTapMs = 0L;",
+              "    private android.widget.TextView homeTopSyncView = null;",
+              "    // HMTV v1.0.29: 顶栏同步时间(与 UserFragment.updateHomeSourceView 同一 Hawk 记录)。",
+              "    private void updateHomeTopSyncView() {",
+              "        if (homeTopSyncView == null) return;",
+              "        String homeSyncSrc = \"\";",
+              "        long homeSyncTime = 0L;",
+              "        try {",
+              "            homeSyncSrc = com.orhanobut.hawk.Hawk.get(com.github.tvbox.osc.util.HawkConfig.CONFIG_SYNC_SOURCE, \"\");",
+              "            homeSyncTime = com.orhanobut.hawk.Hawk.get(com.github.tvbox.osc.util.HawkConfig.CONFIG_SYNC_TIME, 0L);",
+              "        } catch (Throwable th) { }",
+              "        if (homeSyncSrc == null) homeSyncSrc = \"\";",
+              "        if (homeSyncTime > 0L) {",
+              "            java.text.SimpleDateFormat homeSyncFmt = new java.text.SimpleDateFormat(\"HH:mm\", java.util.Locale.getDefault());",
+              "            homeTopSyncView.setText(\"本地缓存 · 上次同步 \" + homeSyncFmt.format(new java.util.Date(homeSyncTime)));",
+              "        } else {",
+              "            homeTopSyncView.setText(\"本地缓存 · 未同步\");",
+              "        }",
+              "    }",
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("HomeActivity: homeTopSyncView field+method (v1.0.29 A1)")
+          # A1-2: 刷新行改横向 LinearLayout(占 mGridViewSource 的位置, LayoutParams 不动);
+          # 按钮 WRAP_CONTENT(红色背景/圆角/文字不动) + 右侧 14sp 灰字同步时间, tag 去重。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = p.read_text()
+          old = "\n".join([
+              "        android.view.ViewGroup homeRefreshParent = (android.view.ViewGroup) mGridViewSource.getParent();",
+              "        if (homeRefreshParent != null) {",
+              "            android.view.ViewGroup.LayoutParams homeRefreshLp = mGridViewSource.getLayoutParams();",
+              "            if (homeRefreshLp instanceof androidx.constraintlayout.widget.ConstraintLayout.LayoutParams) {",
+              "                homeRefreshLp = new androidx.constraintlayout.widget.ConstraintLayout.LayoutParams((androidx.constraintlayout.widget.ConstraintLayout.LayoutParams) homeRefreshLp);",
+              "            }",
+              "            homeRefreshParent.addView(homeRefreshBtn, homeRefreshParent.indexOfChild(mGridViewSource), homeRefreshLp);",
+              "        }",
+          ])
+          assert t.count(old) == 1, "HomeActivity refresh button insert not found"
+          new = "\n".join([
+              "        android.view.ViewGroup homeRefreshParent = (android.view.ViewGroup) mGridViewSource.getParent();",
+              "        if (homeRefreshParent != null) {",
+              "            android.view.ViewGroup.LayoutParams homeRefreshLp = mGridViewSource.getLayoutParams();",
+              "            if (homeRefreshLp instanceof androidx.constraintlayout.widget.ConstraintLayout.LayoutParams) {",
+              "                homeRefreshLp = new androidx.constraintlayout.widget.ConstraintLayout.LayoutParams((androidx.constraintlayout.widget.ConstraintLayout.LayoutParams) homeRefreshLp);",
+              "            }",
+              "            android.view.View homeTopBarOld = homeRefreshParent.findViewWithTag(\"home_top_bar\");",
+              "            if (homeTopBarOld == null) {",
+              "                android.widget.LinearLayout homeTopBar = new android.widget.LinearLayout(this.mContext);",
+              "                homeTopBar.setTag(\"home_top_bar\");",
+              "                homeTopBar.setOrientation(android.widget.LinearLayout.HORIZONTAL);",
+              "                homeTopBar.setGravity(android.view.Gravity.CENTER_VERTICAL);",
+              "                android.widget.LinearLayout.LayoutParams homeTopBtnLp = new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);",
+              "                homeTopBar.addView(homeRefreshBtn, homeTopBtnLp);",
+              "                homeTopSyncView = new android.widget.TextView(this.mContext);",
+              "                homeTopSyncView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);",
+              "                homeTopSyncView.setTextColor(getResources().getColor(R.color.color_FFFFFF_70));",
+              "                homeTopSyncView.setGravity(android.view.Gravity.CENTER_VERTICAL);",
+              "                android.widget.LinearLayout.LayoutParams homeTopSyncLp = new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);",
+              "                homeTopSyncLp.setMarginStart(AutoSizeUtils.dp2px(this.mContext, 16.0f));",
+              "                homeTopBar.addView(homeTopSyncView, homeTopSyncLp);",
+              "                homeRefreshParent.addView(homeTopBar, homeRefreshParent.indexOfChild(mGridViewSource), homeRefreshLp);",
+              "                updateHomeTopSyncView();",
+              "            }",
+              "        }",
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("HomeActivity: refresh top bar row (v1.0.29 A1)")
+          # A1-3: 手动刷新分支 Toast 后刷新顶栏同步时间(1.0.28 已在 Toast 前插 showSuccess, 锚点用 Toast 行)。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = p.read_text()
+          old = '                try { android.widget.Toast.makeText(HomeActivity.this, homeRefreshOk ? "已刷新" : "刷新失败，请稍后重试", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}'
+          assert t.count(old) == 1, "HomeActivity manual refresh Toast not found"
+          new = old + "\n                updateHomeTopSyncView();"
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("HomeActivity: updateHomeTopSyncView after manual refresh Toast (v1.0.29 A1)")
+          # A1-4: sortResult observer 里 showSuccess() 后刷新顶栏同步时间。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = p.read_text()
+          old = "\n".join([
+              "                showSuccess();",
+              "                if (absXml != null && absXml.classes != null && absXml.classes.sortList != null) {",
+          ])
+          assert t.count(old) == 1, "HomeActivity sortResult observer not found"
+          new = "\n".join([
+              "                showSuccess();",
+              "                updateHomeTopSyncView();",
+              "                if (absXml != null && absXml.classes != null && absXml.classes.sortList != null) {",
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("HomeActivity: updateHomeTopSyncView in sortResult observer (v1.0.29 A1)")
+          # A2 正在播放改回带框横条、放分组下方 (UserFragment.java: 插入位置 + 背景 + 红点)
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/fragment/UserFragment.java")
+          t = p.read_text()
+          old = "                root.addView(homeNowPlayingView, root.indexOfChild(homeTabScroll), np);"
+          assert t.count(old) == 1, "homeNowPlayingView insert not found"
+          t = t.replace(old, "                root.addView(homeNowPlayingView, root.indexOfChild(homeTabScroll) + 1, np);", 1)
+          old = "\n".join([
+              "                homeNowPlayingView.setTextColor(getResources().getColor(R.color.color_FFFFFF));",
+              "                homeNowPlayingView.setVisibility(android.view.View.GONE);",
+          ])
+          assert t.count(old) == 1, "homeNowPlayingView creation not found"
+          new = "\n".join([
+              "                homeNowPlayingView.setTextColor(getResources().getColor(R.color.color_FFFFFF));",
+              "                android.graphics.drawable.GradientDrawable homeNowBg = new android.graphics.drawable.GradientDrawable();",
+              "                homeNowBg.setColor(0xFF1D1D21);",
+              "                homeNowBg.setStroke(homeDp(1), 0xFF2B2B31);",
+              "                homeNowBg.setCornerRadius(homeDp(8));",
+              "                homeNowPlayingView.setBackground(homeNowBg);",
+              "                homeNowPlayingView.setVisibility(android.view.View.GONE);",
+          ])
+          t = t.replace(old, new, 1)
+          old = "\n".join([
+              '        String text = "正在播放 " + homeNowChannelName;',
+              '        if (homeNowGroupName != null && !homeNowGroupName.isEmpty()) text += " " + homeNowGroupName;',
+              "        homeNowPlayingView.setText(text);",
+          ])
+          assert t.count(old) == 1, "updateHomeNowPlayingView text not found"
+          new = "\n".join([
+              '        String text = "● 正在播放 " + homeNowChannelName;',
+              '        if (homeNowGroupName != null && !homeNowGroupName.isEmpty()) text += " " + homeNowGroupName;',
+              "        android.text.SpannableStringBuilder homeNowSb = new android.text.SpannableStringBuilder(text);",
+              "        homeNowSb.setSpan(new android.text.style.ForegroundColorSpan(getResources().getColor(R.color.color_theme)), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);",
+              "        homeNowPlayingView.setText(homeNowSb);",
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("UserFragment: now playing framed bar below groups + red dot (v1.0.29 A2)")
+          # A3 分组改回一行 4 张两行卡片, 横屏 1 行 4 张、竖屏 2x2 (UserFragment.java: 字段)
+          # homeTabScroll 改成 GridLayout(容器本身, tag 沿用 home_group_bar); homeTabRow 字段
+          # 删除, 其引用点全部改到 homeTabScroll。标题字段类型改 LinearLayout(见 A4), 来源行
+          # 字段删除、改放提示行(见 C)。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/fragment/UserFragment.java")
+          t = p.read_text()
+          old = "\n".join([
+              "    private android.widget.HorizontalScrollView homeTabScroll;",
+              "    private android.widget.LinearLayout homeTabRow;",
+          ])
+          assert t.count(old) == 1, "homeTab fields not found"
+          new = "\n".join([
+              "    private android.widget.GridLayout homeTabScroll;",
+          ])
+          t = t.replace(old, new, 1)
+          old = "\n".join([
+              "    private android.widget.TextView homeNowPlayingView = null;",
+              "    private android.widget.TextView homeGroupTitleView = null;",
+              "    private android.widget.TextView homeSourceView = null;",
+          ])
+          assert t.count(old) == 1, "home title/source fields not found"
+          new = "\n".join([
+              "    private android.widget.TextView homeNowPlayingView = null;",
+              "    private android.widget.LinearLayout homeGroupTitleView = null;",
+              "    private android.widget.TextView homeGroupTitleNameView = null;",
+              "    private android.widget.TextView homeGroupTitleCountView = null;",
+              "    private android.widget.TextView homeHintView = null;",
+          ])
+          t = t.replace(old, new, 1)
+          # A3-2: 样稿 canonical 频道顺序(静态表, App 端排序用, 不改台单文件)。
+          old = '    private static final java.util.List<String> HOME_GROUP_ORDER = java.util.Arrays.asList("香港", "澳门", "台湾", "国内");'
+          assert t.count(old) == 1, "HOME_GROUP_ORDER not found"
+          new = old + "\n" + "\n".join([
+              "    // HMTV v1.0.29: 样稿 canonical 频道顺序(App 端排序用, 不改台单文件)。",
+              "    private static final java.util.Map<String, java.util.List<String>> HOME_CHANNEL_ORDER = new java.util.HashMap<String, java.util.List<String>>() {{",
+              '        put("香港", java.util.Arrays.asList("HOY TV", "HOY资讯台", "NOW新闻台", "TVB Plus", "TVB1", "TVB亚洲武侠", "TVB娱乐新闻台", "TVB星河", "ViuTV", "凤凰卫视中文台", "凤凰卫视资讯台", "明珠台", "有線新聞台", "港台電視31", "港台電視32", "無綫新聞台", "翡翠台", "龙华电影"));',
+              '        put("澳门", java.util.Arrays.asList("Lotus TV", "澳視澳門", "澳視衛星"));',
+              '        put("台湾", java.util.Arrays.asList("TVBS-Asia", "民視新聞", "台視新聞", "東森超視", "東森美洲", "中旺電視", "客家電視台", "原住民族電視台", "TVBS新聞", "三立新聞", "東森新聞", "中視新聞", "華視綜合台", "華視新聞資訊台", "TVBS新聞台", "東森新聞美洲台", "東森財經新聞台", "寰宇新聞台", "非凡新聞台", "中天新聞台"));',
+              '        put("国内", java.util.Arrays.asList("CCTV-1 综合", "CCTV-2 财经", "CCTV-3 综艺", "CCTV-4 中文国际", "CCTV-5 体育", "CCTV-5+ 体育赛事", "CCTV-6 电影", "CCTV-7 国防军事", "CCTV-8 电视剧", "CCTV-9 纪录", "CCTV-10 科教", "CCTV-11 戏曲", "CCTV-12 社会与法", "CCTV-13 新闻", "CCTV-14 少儿", "CCTV-15 音乐", "CCTV-16 奥林匹克", "CCTV-17 农业农村", "东方卫视", "北京卫视", "安徽卫视", "山东卫视", "广东卫视", "江苏卫视", "河北卫视", "河南卫视", "浙江卫视", "浙江卫视国际频道", "湖南卫视", "湖南卫视国际频道"));',
+              "    }};",
+          ])
+          t = t.replace(old, new, 1)
+          # A3-3: 辅助方法 —— 分组列数(横 4 / 竖 2)与 canonical 下标(不在表里放最后)。
+          old = "\n".join([
+              "    private int homeDp(int dp) {",
+              "        return (int) (dp * getResources().getDisplayMetrics().density + 0.5f);",
+              "    }",
+          ])
+          assert t.count(old) == 1, "homeDp not found"
+          new = old + "\n" + "\n".join([
+              "    // HMTV v1.0.29: 分组卡片列数 —— 横屏 4 张一行, 竖屏 2x2。",
+              "    private int homeGroupGridColumns() {",
+              "        try {",
+              "            if (getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT) return 2;",
+              "        } catch (Throwable th) {",
+              "        }",
+              "        return 4;",
+              "    }",
+              "    // HMTV v1.0.29: 样稿 canonical 顺序下标; 不在表里放最后(稳定排序保原相对顺序)。",
+              "    private static int homeOrderIndex(java.util.List<String> order, com.github.tvbox.osc.bean.LiveChannelItem item) {",
+              "        if (item == null || item.getChannelName() == null) return Integer.MAX_VALUE;",
+              "        int i = order.indexOf(item.getChannelName().trim());",
+              "        return i >= 0 ? i : Integer.MAX_VALUE;",
+              "    }",
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("UserFragment: group GridLayout fields + canonical order + helpers (v1.0.29 A3/A5)")
+          # A3-4: tab bar 创建改 GridLayout(复用分支只改列数, 不重建卡片)。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/fragment/UserFragment.java")
+          t = p.read_text()
+          old = "\n".join([
+              '            android.view.View existingBar = root.findViewWithTag("home_group_bar");',
+              "            if (existingBar instanceof android.widget.HorizontalScrollView) {",
+              "                homeTabScroll = (android.widget.HorizontalScrollView) existingBar;",
+              "                if (homeTabScroll.getChildCount() > 0 && homeTabScroll.getChildAt(0) instanceof android.widget.LinearLayout) {",
+              "                    homeTabRow = (android.widget.LinearLayout) homeTabScroll.getChildAt(0);",
+              "                }",
+              "            } else {",
+              "                homeTabScroll = new android.widget.HorizontalScrollView(mContext);",
+              '                homeTabScroll.setTag("home_group_bar");',
+              "                homeTabScroll.setHorizontalScrollBarEnabled(false);",
+              "                homeTabRow = new android.widget.LinearLayout(mContext);",
+              "                homeTabRow.setOrientation(android.widget.LinearLayout.HORIZONTAL);",
+              "                homeTabScroll.addView(homeTabRow, new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT));",
+              "                android.widget.LinearLayout.LayoutParams rp = new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);",
+              "                rp.topMargin = homeDp(10);",
+              "                rp.bottomMargin = homeDp(4);",
+              "                root.addView(homeTabScroll, root.indexOfChild(tvHotListForGrid), rp);",
+              "            }",
+          ])
+          assert t.count(old) == 1, "home group bar creation not found"
+          new = "\n".join([
+              '            android.view.View existingBar = root.findViewWithTag("home_group_bar");',
+              "            if (existingBar instanceof android.widget.GridLayout) {",
+              "                homeTabScroll = (android.widget.GridLayout) existingBar;",
+              "                homeTabScroll.setColumnCount(homeGroupGridColumns());",
+              "            } else {",
+              "                homeTabScroll = new android.widget.GridLayout(mContext);",
+              '                homeTabScroll.setTag("home_group_bar");',
+              "                homeTabScroll.setColumnCount(homeGroupGridColumns());",
+              "                android.widget.LinearLayout.LayoutParams rp = new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);",
+              "                rp.topMargin = homeDp(10);",
+              "                rp.bottomMargin = homeDp(4);",
+              "                root.addView(homeTabScroll, root.indexOfChild(tvHotListForGrid), rp);",
+              "            }",
+          ])
+          t = t.replace(old, new, 1)
+          # A3-5: 转屏同步改分组列数(卡片不重建, 只改列数重排)。
+          old = "\n".join([
+              "    public void onConfigurationChanged(android.content.res.Configuration newConfig) {",
+              "        super.onConfigurationChanged(newConfig);",
+              "        applyHomeGridSpanCount();",
+              "    }",
+          ])
+          assert t.count(old) == 1, "onConfigurationChanged not found"
+          new = "\n".join([
+              "    public void onConfigurationChanged(android.content.res.Configuration newConfig) {",
+              "        super.onConfigurationChanged(newConfig);",
+              "        applyHomeGridSpanCount();",
+              "        // HMTV v1.0.29: 转屏同步改分组列数(横 4 / 竖 2), 卡片不重建, 只改列数重排。",
+              "        if (homeTabScroll != null) {",
+              "            homeTabScroll.setColumnCount(homeGroupGridColumns());",
+              "            homeTabScroll.requestLayout();",
+              "        }",
+              "    }",
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("UserFragment: group bar GridLayout + rotation columns (v1.0.29 A3)")
+          # A3-6: buildHomeGroupTabs 改两行卡片(组名 18sp + 计数 12sp, 等宽 weight 1f)。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/fragment/UserFragment.java")
+          t = p.read_text()
+          old = "\n".join([
+              "    private void buildHomeGroupTabs() {",
+              "        if (homeTabRow == null) return;",
+          ])
+          assert t.count(old) == 1, "buildHomeGroupTabs guard not found"
+          new = "\n".join([
+              "    private void buildHomeGroupTabs() {",
+              "        if (homeTabScroll == null) return;",
+          ])
+          t = t.replace(old, new, 1)
+          old = "        if (sig.equals(homeTabSignature) && homeTabRow.getChildCount() > 0) return;"
+          assert t.count(old) == 1, "buildHomeGroupTabs signature guard not found"
+          t = t.replace(old, "        if (sig.equals(homeTabSignature) && homeTabScroll.getChildCount() > 0) return;", 1)
+          old = "\n".join([
+              "        homeTabRow.removeAllViews();",
+              "        for (com.github.tvbox.osc.bean.LiveChannelGroup g : homeDisplayGroups) {",
+              "            if (g == null || g.getGroupName() == null) continue;",
+              "            final String name = g.getGroupName().trim();",
+              "            int count = g.getLiveChannels() == null ? 0 : g.getLiveChannels().size();",
+              "            android.widget.TextView tab = new android.widget.TextView(mContext);",
+              '            tab.setText(name + " " + count);',
+              "            tab.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18);",
+              "            tab.setGravity(android.view.Gravity.CENTER);",
+              "            tab.setPadding(homeDp(12), homeDp(8), homeDp(12), homeDp(8));",
+              "            tab.setBackgroundResource(R.drawable.shape_user_home);",
+              "            tab.setClickable(true);",
+              "            tab.setFocusable(true);",
+              "            tab.setFocusableInTouchMode(false);",
+              "            tab.setTag(name);",
+              "            tab.setOnClickListener(new android.view.View.OnClickListener() {",
+              "                @Override",
+              "                public void onClick(android.view.View v) {",
+              "                    selectHomeGroup(name);",
+              "                }",
+              "            });",
+              "            android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);",
+              "            lp.setMargins(homeDp(6), 0, homeDp(6), 0);",
+              "            homeTabRow.addView(tab, lp);",
+              "        }",
+              "    }",
+          ])
+          assert t.count(old) == 1, "buildHomeGroupTabs loop not found"
+          new = "\n".join([
+              "        homeTabScroll.removeAllViews();",
+              "        for (com.github.tvbox.osc.bean.LiveChannelGroup g : homeDisplayGroups) {",
+              "            if (g == null || g.getGroupName() == null) continue;",
+              "            final String name = g.getGroupName().trim();",
+              "            int count = g.getLiveChannels() == null ? 0 : g.getLiveChannels().size();",
+              "            android.widget.LinearLayout card = new android.widget.LinearLayout(mContext);",
+              "            card.setOrientation(android.widget.LinearLayout.VERTICAL);",
+              "            card.setGravity(android.view.Gravity.CENTER);",
+              "            card.setPadding(homeDp(12), homeDp(10), homeDp(12), homeDp(10));",
+              "            card.setBackgroundResource(R.drawable.shape_user_home);",
+              "            card.setClickable(true);",
+              "            card.setFocusable(true);",
+              "            card.setFocusableInTouchMode(false);",
+              "            card.setTag(name);",
+              "            card.setOnClickListener(new android.view.View.OnClickListener() {",
+              "                @Override",
+              "                public void onClick(android.view.View v) {",
+              "                    selectHomeGroup(name);",
+              "                }",
+              "            });",
+              "            android.widget.TextView cardName = new android.widget.TextView(mContext);",
+              "            cardName.setText(name);",
+              "            cardName.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18);",
+              "            cardName.setGravity(android.view.Gravity.CENTER);",
+              "            card.addView(cardName, new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT));",
+              "            android.widget.TextView cardCount = new android.widget.TextView(mContext);",
+              '            cardCount.setText(count + " 个频道");',
+              "            cardCount.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12);",
+              "            cardCount.setGravity(android.view.Gravity.CENTER);",
+              "            cardCount.setTextColor(getResources().getColor(R.color.color_FFFFFF_70));",
+              "            card.addView(cardCount, new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT));",
+              "            android.widget.GridLayout.LayoutParams lp = new android.widget.GridLayout.LayoutParams();",
+              "            lp.columnSpec = android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f);",
+              "            lp.width = 0;",
+              "            lp.setGravity(android.view.Gravity.FILL_HORIZONTAL);",
+              "            lp.setMargins(homeDp(6), homeDp(6), homeDp(6), homeDp(6));",
+              "            homeTabScroll.addView(card, lp);",
+              "        }",
+              "    }",
+          ])
+          t = t.replace(old, new, 1)
+          # A3-7: updateHomeTabHighlight 改遍历卡片(LinearLayout 子项), 只改组名字色与粗细。
+          old = "\n".join([
+              "    private void updateHomeTabHighlight() {",
+              "        if (homeTabRow == null) return;",
+              "        for (int i = 0; i < homeTabRow.getChildCount(); i++) {",
+              "            android.view.View c = homeTabRow.getChildAt(i);",
+              "            if (!(c instanceof android.widget.TextView)) continue;",
+              "            android.widget.TextView tab = (android.widget.TextView) c;",
+              "            Object tag = tab.getTag();",
+              "            String name = (tag instanceof String) ? (String) tag : null;",
+              "            // HMTV v1.0.25r (R4): 背景交给 shape_user_home 的 state_selected，",
+              "            // setSelected 切选中态；state_focused 保留给电视遥控。这里只改文字。",
+              "            boolean sel = name != null && name.equals(homeCurrentGroupName);",
+              "            tab.setSelected(sel);",
+              "            if (sel) {",
+              "                tab.setTextColor(android.graphics.Color.WHITE);",
+              "                tab.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);",
+              "            } else {",
+              "                tab.setTextColor(getResources().getColor(R.color.color_FFFFFF_70));",
+              "                tab.setTypeface(android.graphics.Typeface.DEFAULT);",
+              "            }",
+              "        }",
+              "    }",
+          ])
+          assert t.count(old) == 1, "updateHomeTabHighlight not found"
+          new = "\n".join([
+              "    private void updateHomeTabHighlight() {",
+              "        if (homeTabScroll == null) return;",
+              "        for (int i = 0; i < homeTabScroll.getChildCount(); i++) {",
+              "            android.view.View c = homeTabScroll.getChildAt(i);",
+              "            if (!(c instanceof android.widget.LinearLayout)) continue;",
+              "            android.widget.LinearLayout card = (android.widget.LinearLayout) c;",
+              "            Object tag = card.getTag();",
+              "            String name = (tag instanceof String) ? (String) tag : null;",
+              "            // HMTV v1.0.25r (R4): 背景交给 shape_user_home 的 state_selected，",
+              "            // setSelected 切选中态；state_focused 保留给电视遥控。这里只改文字。",
+              "            boolean sel = name != null && name.equals(homeCurrentGroupName);",
+              "            card.setSelected(sel);",
+              "            if (card.getChildCount() > 0 && card.getChildAt(0) instanceof android.widget.TextView) {",
+              "                android.widget.TextView cardName = (android.widget.TextView) card.getChildAt(0);",
+              "                if (sel) {",
+              "                    cardName.setTextColor(android.graphics.Color.WHITE);",
+              "                    cardName.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);",
+              "                } else {",
+              "                    cardName.setTextColor(getResources().getColor(R.color.color_FFFFFF_70));",
+              "                    cardName.setTypeface(android.graphics.Typeface.DEFAULT);",
+              "                }",
+              "            }",
+              "        }",
+              "    }",
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("UserFragment: group cards 2-line + highlight (v1.0.29 A3)")
+          # A4 网格标题改回两段式(组名 20sp 加粗 + 计数 14sp 灰字, 容器 tag 沿用)。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/fragment/UserFragment.java")
+          t = p.read_text()
+          old = "\n".join([
+              '            android.view.View existingTitle = root.findViewWithTag("home_group_title_view");',
+              "            if (existingTitle instanceof android.widget.TextView) {",
+              "                homeGroupTitleView = (android.widget.TextView) existingTitle;",
+              "            } else {",
+              "                homeGroupTitleView = new android.widget.TextView(mContext);",
+              '                homeGroupTitleView.setTag("home_group_title_view");',
+              "                homeGroupTitleView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18);",
+              "                homeGroupTitleView.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);",
+              "                homeGroupTitleView.setGravity(android.view.Gravity.CENTER_VERTICAL);",
+              "                homeGroupTitleView.setPadding(homeDp(16), homeDp(8), homeDp(16), homeDp(8));",
+              "                homeGroupTitleView.setTextColor(getResources().getColor(R.color.color_FFFFFF));",
+              "                homeGroupTitleView.setVisibility(android.view.View.GONE);",
+              "                android.widget.LinearLayout.LayoutParams tp = new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);",
+              "                tp.topMargin = homeDp(8);",
+              "                tp.bottomMargin = homeDp(8);",
+              "                root.addView(homeGroupTitleView, root.indexOfChild(tvHotListForGrid), tp);",
+              "            }",
+          ])
+          assert t.count(old) == 1, "homeGroupTitleView creation not found"
+          new = "\n".join([
+              '            android.view.View existingTitle = root.findViewWithTag("home_group_title_view");',
+              "            if (existingTitle instanceof android.widget.LinearLayout) {",
+              "                homeGroupTitleView = (android.widget.LinearLayout) existingTitle;",
+              "                if (homeGroupTitleView.getChildCount() > 0 && homeGroupTitleView.getChildAt(0) instanceof android.widget.TextView) {",
+              "                    homeGroupTitleNameView = (android.widget.TextView) homeGroupTitleView.getChildAt(0);",
+              "                }",
+              "                if (homeGroupTitleView.getChildCount() > 1 && homeGroupTitleView.getChildAt(1) instanceof android.widget.TextView) {",
+              "                    homeGroupTitleCountView = (android.widget.TextView) homeGroupTitleView.getChildAt(1);",
+              "                }",
+              "            } else {",
+              "                homeGroupTitleView = new android.widget.LinearLayout(mContext);",
+              '                homeGroupTitleView.setTag("home_group_title_view");',
+              "                homeGroupTitleView.setOrientation(android.widget.LinearLayout.HORIZONTAL);",
+              "                homeGroupTitleView.setGravity(android.view.Gravity.CENTER_VERTICAL);",
+              "                homeGroupTitleView.setPadding(homeDp(16), homeDp(8), homeDp(16), homeDp(8));",
+              "                homeGroupTitleView.setVisibility(android.view.View.GONE);",
+              "                homeGroupTitleNameView = new android.widget.TextView(mContext);",
+              "                homeGroupTitleNameView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 20);",
+              "                homeGroupTitleNameView.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);",
+              "                homeGroupTitleNameView.setTextColor(getResources().getColor(R.color.color_FFFFFF));",
+              "                homeGroupTitleView.addView(homeGroupTitleNameView, new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT));",
+              "                homeGroupTitleCountView = new android.widget.TextView(mContext);",
+              "                homeGroupTitleCountView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);",
+              "                homeGroupTitleCountView.setTextColor(getResources().getColor(R.color.color_FFFFFF_70));",
+              "                homeGroupTitleCountView.setGravity(android.view.Gravity.CENTER_VERTICAL);",
+              "                android.widget.LinearLayout.LayoutParams homeTitleCountLp = new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);",
+              "                homeTitleCountLp.setMarginStart(homeDp(8));",
+              "                homeTitleCountLp.gravity = android.view.Gravity.CENTER_VERTICAL;",
+              "                homeGroupTitleView.addView(homeGroupTitleCountView, homeTitleCountLp);",
+              "                android.widget.LinearLayout.LayoutParams tp = new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);",
+              "                tp.topMargin = homeDp(8);",
+              "                tp.bottomMargin = homeDp(8);",
+              "                root.addView(homeGroupTitleView, root.indexOfChild(tvHotListForGrid), tp);",
+              "            }",
+          ])
+          t = t.replace(old, new, 1)
+          old = '        homeGroupTitleView.setText(selected.getGroupName().trim() + " 共 " + n + " 个频道");'
+          assert t.count(old) == 1, "updateHomeGroupTitleView setText not found"
+          new = "\n".join([
+              '        if (homeGroupTitleNameView != null) homeGroupTitleNameView.setText(selected.getGroupName().trim());',
+              '        if (homeGroupTitleCountView != null) homeGroupTitleCountView.setText("共 " + n + " 个频道");',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("UserFragment: group title 2-part (v1.0.29 A4)")
+          # A5(b) 列数按内容宽算(全屏宽减 170dp 侧栏, 每格至少 120dp, 夹 [2, 6]); 竖屏仍 2。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/fragment/UserFragment.java")
+          t = p.read_text()
+          old = "\n".join([
+              "        int span = widthDp / 110;",
+              "        if (span < 2) span = 2;",
+              "        if (span > 5) span = 5;",
+              "        return span;",
+          ])
+          assert t.count(old) == 1, "homeGridSpanCount not found"
+          new = "\n".join([
+              "        // HMTV v1.0.29: 按内容宽算列数(screenWidthDp 是全屏宽, 含约 170dp 侧栏,",
+              "        // 直接除会高估)。每格至少 120dp 才放得下 7 字台名 14sp + padding 不截断;",
+              "        // 夹在 [2, 6]。样稿 6 列是桌面 1440 宽; 手机横屏内容宽约 630dp 时",
+              "        // span=5, 6 列会截断最长台名, 所以 5 列是保全称的上限、不是偷懒。",
+              "        int contentDp = widthDp - 170;",
+              "        if (contentDp < 240) contentDp = 240;",
+              "        int span = contentDp / 120;",
+              "        if (span < 2) span = 2;",
+              "        if (span > 6) span = 6;",
+              "        return span;",
+          ])
+          t = t.replace(old, new, 1)
+          # A5(c) 频道顺序按样稿 canonical 排(只排 items 拷贝, 不动 group 原列表)。
+          old = "\n".join([
+              "        java.util.List<com.github.tvbox.osc.bean.LiveChannelItem> items = new java.util.ArrayList<>();",
+              "        if (selected.getLiveChannels() != null) items.addAll(selected.getLiveChannels());",
+          ])
+          assert t.count(old) == 1, "updateHomeChannelGridUI items not found"
+          new = old + "\n" + "\n".join([
+              "        // HMTV v1.0.29: 按样稿 canonical 顺序排(只排 items 这个拷贝, 不动 group 原列表;",
+              "        // 不在表里的放最后、稳定排序保原相对顺序)。",
+              "        final java.util.List<String> homeOrder = HOME_CHANNEL_ORDER.get(selected.getGroupName() == null ? \"\" : selected.getGroupName().trim());",
+              "        if (homeOrder != null) {",
+              "            java.util.Collections.sort(items, new java.util.Comparator<com.github.tvbox.osc.bean.LiveChannelItem>() {",
+              "                @Override",
+              "                public int compare(com.github.tvbox.osc.bean.LiveChannelItem a, com.github.tvbox.osc.bean.LiveChannelItem b) {",
+              "                    return Integer.compare(homeOrderIndex(homeOrder, a), homeOrderIndex(homeOrder, b));",
+              "                }",
+              "            });",
+              "        }",
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("UserFragment: span by content width + canonical order (v1.0.29 A5)")
+          # A5(a) 瓷砖填满格: item_source_tag 根 FrameLayout wrap_content -> match_parent。
+          # 该布局还被 HomeActivity 的 mGridViewSource adapter 用, 但那是 GONE 的源切换列表, 无可见影响。
+          p = pathlib.Path("app/src/main/res/layout/item_source_tag.xml")
+          t = p.read_text()
+          old = "\n".join([
+              '<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"',
+              '    android:layout_width="wrap_content"',
+          ])
+          assert t.count(old) == 1, "item_source_tag root width not found"
+          new = "\n".join([
+              '<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"',
+              '    android:layout_width="match_parent"',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("item_source_tag: root width match_parent (v1.0.29 A5)")
+          # A3-8: 选中红框 —— shape_user_home state_selected 的描边白 -> color_theme 红。
+          # state_focused 保持白框(电视遥控焦点态, 别动)。
+          p = pathlib.Path("app/src/main/res/drawable/shape_user_home.xml")
+          t = p.read_text()
+          old = "\n".join([
+              '    <item android:state_selected="true">',
+              "        <shape>",
+              '            <corners android:radius="15mm" />',
+              '            <solid android:color="?attr/color_theme_40" />',
+              '            <stroke android:width="2mm" android:color="@android:color/white" />',
+          ])
+          assert t.count(old) == 1, "shape_user_home selected state not found"
+          new = old.replace("@android:color/white", "@color/color_theme")
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("shape_user_home: selected stroke -> color_theme (v1.0.29 A3)")
+          # B 阉割: 删 initHomeHotVod 调用(豆瓣热播网络请求)。VOD adapter 创建与点击监听是
+          # 死代码(随即被直播 adapter 覆盖), 不动。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/fragment/UserFragment.java")
+          t = p.read_text()
+          old = "        initHomeHotVod(homeHotVodAdapter);"
+          assert t.count(old) == 1, "initHomeHotVod call not found"
+          new = "\n".join([
+              "        // HMTV v1.0.29 (阉割): 豆瓣热播网络请求已裁 —— VOD adapter 建完随即被",
+              "        // 直播 adapter 覆盖, 调用它纯属浪费; adapter 创建与点击监听是死代码, 留着不动。",
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("UserFragment: initHomeHotVod call removed (v1.0.29 B)")
+          # C 底部提示行: 台单来源行已移除(同步信息移入顶栏 A1), 其位置改放样稿提示行。
+          # 同时删 updateHomeSourceView 调用与方法(字段已在 A3 字段改动里删)。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/fragment/UserFragment.java")
+          t = p.read_text()
+          old = "\n".join([
+              '            android.view.View existingSource = root.findViewWithTag("home_source_view");',
+              "            if (existingSource instanceof android.widget.TextView) {",
+              "                homeSourceView = (android.widget.TextView) existingSource;",
+              "            } else {",
+              "                homeSourceView = new android.widget.TextView(mContext);",
+              '                homeSourceView.setTag("home_source_view");',
+              "                homeSourceView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12);",
+              "                homeSourceView.setGravity(android.view.Gravity.CENTER);",
+              "                homeSourceView.setPadding(homeDp(16), homeDp(8), homeDp(16), homeDp(8));",
+              "                homeSourceView.setTextColor(getResources().getColor(R.color.color_FFFFFF_70));",
+              "                homeSourceView.setVisibility(android.view.View.GONE);",
+              "                android.widget.LinearLayout.LayoutParams sp2 = new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);",
+              "                root.addView(homeSourceView, sp2);",
+              "            }",
+          ])
+          assert t.count(old) == 1, "homeSourceView creation not found"
+          new = "\n".join([
+              "            // HMTV v1.0.29: 底部提示行(样稿底部文案); 台单来源行已移入顶栏同步时间(A1)。",
+              '            android.view.View existingHint = root.findViewWithTag("home_hint_view");',
+              "            if (existingHint instanceof android.widget.TextView) {",
+              "                homeHintView = (android.widget.TextView) existingHint;",
+              "            } else {",
+              "                homeHintView = new android.widget.TextView(mContext);",
+              '                homeHintView.setTag("home_hint_view");',
+              "                homeHintView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12);",
+              "                homeHintView.setGravity(android.view.Gravity.CENTER);",
+              "                homeHintView.setPadding(homeDp(16), homeDp(8), homeDp(16), homeDp(8));",
+              "                homeHintView.setTextColor(getResources().getColor(R.color.color_FFFFFF_70));",
+              '                homeHintView.setText("遥控器 / 方向键可在频道间移动，回车切换播放。");',
+              "                homeHintView.setVisibility(android.view.View.VISIBLE);",
+              "                android.widget.LinearLayout.LayoutParams sp2 = new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);",
+              "                root.addView(homeHintView, sp2);",
+              "            }",
+          ])
+          t = t.replace(old, new, 1)
+          old = "        updateHomeSourceView();\n"
+          assert t.count(old) == 1, "updateHomeSourceView call not found"
+          t = t.replace(old, "", 1)
+          old = "\n".join([
+              "    // HMTV v1.0.25: 首页台单来源行（B3）。来源与同步时间是 v1.0.17 已存的 Hawk 记录。",
+              "    private void updateHomeSourceView() {",
+              "        if (homeSourceView == null) return;",
+              '        String src = "";',
+              "        long syncTime = 0L;",
+              "        try {",
+              '            src = com.orhanobut.hawk.Hawk.get(com.github.tvbox.osc.util.HawkConfig.CONFIG_SYNC_SOURCE, "");',
+              "            syncTime = com.orhanobut.hawk.Hawk.get(com.github.tvbox.osc.util.HawkConfig.CONFIG_SYNC_TIME, 0L);",
+              "        } catch (Throwable th) {",
+              "        }",
+              '        if (src == null) src = "";',
+              "        if (syncTime <= 0L || src.isEmpty()) {",
+              '            homeSourceView.setText("台单来源：本地缓存（未同步）");',
+              "        } else {",
+              '            java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault());',
+              '            homeSourceView.setText("台单来源：" + src + " · " + fmt.format(new java.util.Date(syncTime)));',
+              "        }",
+              "        homeSourceView.setVisibility(android.view.View.VISIBLE);",
+              "    }",
+          ])
+          assert t.count(old) == 1, "updateHomeSourceView method not found"
+          new = "\n".join([
+              "    // HMTV v1.0.29 (阉割/合并): 首页台单来源行已移除 —— 同步信息已移入顶栏",
+              "    // (HomeActivity.updateHomeTopSyncView), 底部位置改放样稿提示行(homeHintView)。",
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("UserFragment: hint row + source row removed (v1.0.29 C)")
+          # A6 侧栏改回图标+文字横排(activity_home.xml, 7 项一并改, 隐藏项也保持一致)。
+          # Logo 区(navTitle)已是横排, 不动。
+          p = pathlib.Path("app/src/main/res/layout/activity_home.xml")
+          t = p.read_text()
+          for navId, tvId, navGone in [("navHome", "tvNavHome", False), ("navCategory", "tvNavCategory", True), ("navSearch", "tvNavSearch", True), ("navCollect", "tvNavCollect", False), ("navHistory", "tvNavHistory", True), ("navCache", "tvNavCache", True), ("navSetting", "tvNavSetting", False)]:
+              visLine = '                android:visibility="gone"\n' if navGone else ""
+              old = (
+                  '                android:id="@+id/' + navId + '"\n' + visLine +
+                  '                android:layout_width="match_parent"\n'
+                  '                android:layout_height="0dp"\n'
+                  '                android:layout_weight="1"\n'
+                  '                android:layout_marginLeft="@dimen/vs_15"\n'
+                  '                android:layout_marginRight="@dimen/vs_15"\n'
+                  '                android:layout_marginTop="@dimen/vs_5"\n'
+                  '                android:layout_marginBottom="@dimen/vs_5"\n'
+                  '                android:background="@drawable/button_home_select"\n'
+                  '                android:clickable="true"\n'
+                  '                android:focusable="true"\n'
+                  '                android:gravity="center"\n'
+                  '                android:orientation="vertical">'
+              )
+              assert t.count(old) == 1, "nav " + navId + " orientation not found"
+              t = t.replace(old, old.replace('android:orientation="vertical"', 'android:orientation="horizontal"'), 1)
+              oldTv = "\n".join([
+                  '                    android:id="@+id/' + tvId + '"',
+                  '                    android:layout_width="wrap_content"',
+                  '                    android:layout_height="wrap_content"',
+                  '                    android:layout_marginTop="@dimen/vs_4"',
+              ])
+              assert t.count(oldTv) == 1, "nav " + navId + " text margin not found"
+              newTv = "\n".join([
+                  '                    android:id="@+id/' + tvId + '"',
+                  '                    android:layout_width="wrap_content"',
+                  '                    android:layout_height="wrap_content"',
+                  '                    android:layout_marginStart="@dimen/vs_8"',
+                  '                    android:layout_marginLeft="@dimen/vs_8"',
+              ])
+              t = t.replace(oldTv, newTv, 1)
+          # B 阉割: mGridViewCategory(VOD 分类横排)显式裁掉 —— XML 里默认可见, 虽在
+          # switchNav(0)/(1) 里被置 GONE 且纯直播配置下分类列表为空所以实机看不到, 仍显式裁。
+          old = "\n".join([
+              '            android:id="@+id/mGridViewCategory"',
+              '            android:layout_width="match_parent"',
+          ])
+          assert t.count(old) == 1, "mGridViewCategory not found"
+          new = "\n".join([
+              '            android:id="@+id/mGridViewCategory"',
+              '            android:visibility="gone"',
+              '            android:layout_width="match_parent"',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("activity_home: nav horizontal + mGridViewCategory gone (v1.0.29 A6/B)")
+          print("v1.0.29 patch OK")
+          # ================= HMTV v1.0.29 设置页重建 (D, 2026-12-05) =================
+          #   用户三遍定死“按原稿”：设置页按样稿 5 行信息页重建（方案文档 v1.0.29 节
+          #   旧 D 结论“只做低风险对齐、不重建”作废）。SettingActivity 的左栏菜单 +
+          #   ViewPager 三页（Home/Play/SystemSettingFragment）入口去掉，内容换成单页
+          #   5 行信息页；activity_setting.xml 不动（程序化建 view，不加新 R.id）；
+          #   三页 Fragment 与 SettingMenuAdapter/SettingPageAdapter 不删（死代码，
+          #   留着不碰）；HomeActivity/UserFragment/直播/收藏/诊断/台单/配置不动。
+          #   行值全部读真实来源（见各行注释），样稿的 HMTV 1.0.21 是旧演示数据，绝不照抄。
+          # D0: ApiConfig 增加 getConfigSourceHost() —— 读 CONFIG_MIRRORS 表实值。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          old = "\n".join([
+              "    private String mirrorLabel() {",
+              "        if (configMirrorIndex >= 0 && configMirrorIndex < CONFIG_MIRRORS.length) return CONFIG_MIRRORS[configMirrorIndex][2];",
+              '        return "";',
+              "    }",
+          ])
+          assert t.count(old) == 1, "ApiConfig mirrorLabel not found"
+          new = "\n".join([
+              "    private String mirrorLabel() {",
+              "        if (configMirrorIndex >= 0 && configMirrorIndex < CONFIG_MIRRORS.length) return CONFIG_MIRRORS[configMirrorIndex][2];",
+              '        return "";',
+              "    }",
+              "",
+              "    // HMTV v1.0.29 (设置页 D): 配置源展示用 —— 最近一次成功同步的线路 host,",
+              "    // 无同步记录时取首选线路; 读 CONFIG_MIRRORS 表实值, 不写死。",
+              "    public static String getConfigSourceHost() {",
+              "        try {",
+              '            String label = com.orhanobut.hawk.Hawk.get(com.github.tvbox.osc.util.HawkConfig.CONFIG_SYNC_SOURCE, "");',
+              "            if (label != null && !label.isEmpty()) {",
+              "                for (String[] m : CONFIG_MIRRORS) {",
+              "                    if (label.equals(m[2])) {",
+              "                        String host = android.net.Uri.parse(m[0]).getHost();",
+              "                        if (host != null && !host.isEmpty()) return host;",
+              "                    }",
+              "                }",
+              "            }",
+              "        } catch (Throwable th) { }",
+              "        try {",
+              "            if (CONFIG_MIRRORS.length > 0) {",
+              "                String host = android.net.Uri.parse(CONFIG_MIRRORS[0][0]).getHost();",
+              "                if (host != null && !host.isEmpty()) return host;",
+              "            }",
+              "        } catch (Throwable th) { }",
+              '        return "";',
+              "    }",
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ApiConfig: getConfigSourceHost (v1.0.29 settings D0)")
+          # D1: SettingActivity 字段 —— 只留 mHandler（开发模式 "0000" 计时用），
+          # 其余（左栏/翻页/三页状态/进入时快照）随 ViewPager 一并删。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/SettingActivity.java")
+          t = p.read_text()
+          old = "\n".join([
+              "    private TvRecyclerView mGridView;",
+              "    private ViewPager mViewPager;",
+              "    private SettingMenuAdapter sortAdapter;",
+              "    private SettingPageAdapter pageAdapter;",
+              "    private List<BaseLazyFragment> fragments = new ArrayList<>();",
+              "    private boolean sortChange = false;",
+              "    private int defaultSelected = 0;",
+              "    private int sortFocused = 0;",
+              "    private Handler mHandler = new Handler();",
+              "    private String homeSourceKey;",
+              "    private String currentApi;",
+              "    private String currentLive;",
+              "    private int homeRec;",
+              "    private int dnsOpt;",
+          ])
+          assert t.count(old) == 1, "SettingActivity fields not found"
+          t = t.replace(old, "    private Handler mHandler = new Handler();", 1)
+          p.write_text(t)
+          print("SettingActivity: fields pruned (v1.0.29 settings D1)")
+          # D2: initView() 换成单页 5 行信息页（样稿设置视图）+ 建行方法 + 各行取值。
+          # 样稿：标题“设置”24px；每行左右两栏卡片（flex space-between、gap 24px、
+          # padding 20px 22px、背景 #1d1d21、圆角 14px、margin-bottom 12px）；左栏
+          # 名称 18px 加粗、下行说明 14.5px 灰字；右栏值 16.5px 灰字、不换行。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/SettingActivity.java")
+          t = p.read_text()
+          start_anchor = "    private void initView() {"
+          end_anchor = "    private void initData() {"
+          assert t.count(start_anchor) == 1, "SettingActivity initView anchor not found"
+          assert t.count(end_anchor) == 1, "SettingActivity initData anchor not found"
+          new = "\n".join([
+              "    private void initView() {",
+              "        // HMTV v1.0.29 (设置页 D): 单页 5 行信息页(样稿设置视图) —— 程序化建 view,",
+              "        // 不加新 R.id; 旧 activity_setting.xml 的左栏 + ViewPager 从 content 根移除。",
+              "        android.view.ViewGroup content = (android.view.ViewGroup) findViewById(android.R.id.content);",
+              "        if (content == null) return;",
+              "        content.removeAllViews();",
+              "        android.widget.ScrollView scroll = new android.widget.ScrollView(this.mContext);",
+              "        scroll.setLayoutParams(new android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));",
+              "        android.widget.LinearLayout root = new android.widget.LinearLayout(this.mContext);",
+              "        root.setOrientation(android.widget.LinearLayout.VERTICAL);",
+              "        root.setLayoutParams(new android.widget.ScrollView.LayoutParams(android.widget.ScrollView.LayoutParams.MATCH_PARENT, android.widget.ScrollView.LayoutParams.WRAP_CONTENT));",
+              "        root.setPadding(dp(18), dp(30), dp(18), dp(16));",
+              "        android.widget.TextView title = new android.widget.TextView(this.mContext);",
+              '        title.setText("设置");',
+              "        title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 24);",
+              "        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);",
+              "        title.setTextColor(0xFFF4F4F5);",
+              "        android.widget.LinearLayout.LayoutParams titleLp = new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);",
+              "        titleLp.bottomMargin = dp(20);",
+              "        root.addView(title, titleLp);",
+              '        addSettingRow(root, "配置源", "频道配置与台单由此地址拉取", getConfigSourceHostText());',
+              '        addSettingRow(root, "同步状态", "打开应用时优先读本地缓存，后台静默更新", getSyncText());',
+              '        addSettingRow(root, "自动更新", "后台每小时检查一次新配置", "已开启");',
+              '        addSettingRow(root, "频道总数", "香港 · 澳门 · 台湾 · 国内", getTotalText());',
+              '        addSettingRow(root, "版本", "纯直播版", getVersionText());',
+              "        scroll.addView(root);",
+              "        content.addView(scroll);",
+              "    }",
+              "",
+              "    // 样稿 .setting-row: 左右两栏卡片(flex space-between, gap 24, padding 20/22,",
+              "    // 背景 #1d1d21, 圆角 14, margin-bottom 12); 名称 18 加粗、说明 14.5 灰字、值 16.5 灰字不换行。",
+              "    private void addSettingRow(android.widget.LinearLayout root, String name, String desc, String value) {",
+              "        android.widget.LinearLayout row = new android.widget.LinearLayout(this.mContext);",
+              "        row.setOrientation(android.widget.LinearLayout.HORIZONTAL);",
+              "        row.setGravity(android.view.Gravity.CENTER_VERTICAL);",
+              "        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();",
+              "        bg.setColor(0xFF1D1D21);",
+              "        bg.setCornerRadius(dp(14));",
+              "        row.setBackground(bg);",
+              "        row.setPadding(dp(22), dp(20), dp(22), dp(20));",
+              "        android.widget.LinearLayout.LayoutParams rowLp = new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);",
+              "        rowLp.bottomMargin = dp(12);",
+              "        android.widget.LinearLayout left = new android.widget.LinearLayout(this.mContext);",
+              "        left.setOrientation(android.widget.LinearLayout.VERTICAL);",
+              "        android.widget.LinearLayout.LayoutParams leftLp = new android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f);",
+              "        android.widget.TextView tvName = new android.widget.TextView(this.mContext);",
+              "        tvName.setText(name);",
+              "        tvName.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18);",
+              "        tvName.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);",
+              "        tvName.setTextColor(0xFFF4F4F5);",
+              "        android.widget.TextView tvDesc = new android.widget.TextView(this.mContext);",
+              "        tvDesc.setText(desc);",
+              "        tvDesc.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14.5f);",
+              "        tvDesc.setTextColor(0xFFA7A7B0);",
+              "        android.widget.LinearLayout.LayoutParams descLp = new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);",
+              "        descLp.topMargin = dp(4);",
+              "        left.addView(tvName);",
+              "        left.addView(tvDesc, descLp);",
+              "        row.addView(left, leftLp);",
+              "        android.widget.TextView tvValue = new android.widget.TextView(this.mContext);",
+              "        tvValue.setText(value);",
+              "        tvValue.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16.5f);",
+              "        tvValue.setTextColor(0xFFA7A7B0);",
+              "        tvValue.setSingleLine(true);",
+              "        tvValue.setEllipsize(android.text.TextUtils.TruncateAt.END);",
+              "        android.widget.LinearLayout.LayoutParams valueLp = new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);",
+              "        valueLp.setMarginStart(dp(24));",
+              "        row.addView(tvValue, valueLp);",
+              "        root.addView(row, rowLp);",
+              "    }",
+              "",
+              "    // 行 1 配置源: ApiConfig.getConfigSourceHost() 读 CONFIG_MIRRORS 表实值(最近同步线路, 无记录取首位)。",
+              "    private String getConfigSourceHostText() {",
+              "        try {",
+              "            String host = com.github.tvbox.osc.api.ApiConfig.getConfigSourceHost();",
+              "            if (host != null && !host.isEmpty()) return host;",
+              "        } catch (Throwable th) { }",
+              '        return "—";',
+              "    }",
+              "",
+              "    // 行 2 同步状态: 与 A1 updateHomeTopSyncView 同一 Hawk 记录、同一口径。",
+              "    private String getSyncText() {",
+              '        String src = "";',
+              "        long syncTime = 0L;",
+              "        try {",
+              '            src = com.orhanobut.hawk.Hawk.get(com.github.tvbox.osc.util.HawkConfig.CONFIG_SYNC_SOURCE, "");',
+              "            syncTime = com.orhanobut.hawk.Hawk.get(com.github.tvbox.osc.util.HawkConfig.CONFIG_SYNC_TIME, 0L);",
+              "        } catch (Throwable th) { }",
+              '        if (src == null) src = "";',
+              "        if (syncTime > 0L) {",
+              '            java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault());',
+              '            return "本地缓存 · 上次同步 " + fmt.format(new java.util.Date(syncTime));',
+              "        } else {",
+              '            return "本地缓存 · 未同步";',
+              "        }",
+              "    }",
+              "",
+              "    // 行 4 频道总数: ApiConfig 分组列表实时汇总, 不写死。",
+              "    private String getTotalText() {",
+              "        int total = 0;",
+              "        try {",
+              "            java.util.List<com.github.tvbox.osc.bean.LiveChannelGroup> groups = com.github.tvbox.osc.api.ApiConfig.get().getChannelGroupList();",
+              "            if (groups != null) {",
+              "                for (com.github.tvbox.osc.bean.LiveChannelGroup g : groups) {",
+              "                    if (g == null || g.getLiveChannels() == null) continue;",
+              "                    total += g.getLiveChannels().size();",
+              "                }",
+              "            }",
+              "        } catch (Throwable th) { }",
+              '        return total + " 台";',
+              "    }",
+              "",
+              "    // 行 5 版本: getPackageInfo().versionName(经 DefaultConfig.getAppVersionName), 绝不用样稿旧演示数据。",
+              "    private String getVersionText() {",
+              '        String v = "";',
+              "        try {",
+              "            v = com.github.tvbox.osc.util.DefaultConfig.getAppVersionName(this.mContext);",
+              "        } catch (Throwable th) { }",
+              '        if (v == null || v.isEmpty()) return "HMTV";',
+              '        return "HMTV " + v;',
+              "    }",
+          ])
+          t = t[:t.index(start_anchor)] + new + "\n\n" + t[t.index(end_anchor):]
+          p.write_text(t)
+          print("SettingActivity: initView rebuilt as 5-row info page (v1.0.29 settings D2)")
+          # D3: initData() 无事可做 —— 信息页无可改配置，各行值在建行时实时读取。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/SettingActivity.java")
+          t = p.read_text()
+          old = "\n".join([
+              "    private void initData() {",
+              '        currentApi = Hawk.get(HawkConfig.API_URL, "");',
+              '        currentLive = Hawk.get(HawkConfig.LIVE_URL, "");',
+              "        homeSourceKey = ApiConfig.get().getHomeSourceBean().getKey();",
+              "        homeRec = Hawk.get(HawkConfig.HOME_REC, 0);",
+              "        dnsOpt = Hawk.get(HawkConfig.DOH_URL, 0);",
+              "        // 可滑动的多页设置菜单",
+              "        List<String> sortList = new ArrayList<>();",
+              '        sortList.add("主页设置");',
+              '        sortList.add("播放设置");',
+              '        sortList.add("系统设置");',
+              "        sortAdapter.setNewData(sortList);",
+              "        initViewPager();",
+              "    }",
+          ])
+          assert t.count(old) == 1, "SettingActivity initData not found"
+          new = "\n".join([
+              "    private void initData() {",
+              "        // HMTV v1.0.29 (设置页 D): 信息页无可改配置, 各行值在建行时实时读取(initView), 这里无事可做。",
+              "    }",
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("SettingActivity: initData no-op (v1.0.29 settings D3)")
+          # D4: initViewPager() + 底部页数指示器（字段/initIndicator/updateIndicator/applyDot）移除。
+          # dp() 保留（新信息页建行用）。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/SettingActivity.java")
+          t = p.read_text()
+          start_anchor = "    private void initViewPager() {"
+          end_anchor = "    private int dp(float v) {"
+          assert t.count(start_anchor) == 1, "SettingActivity initViewPager anchor not found"
+          assert t.count(end_anchor) == 1, "SettingActivity dp anchor not found"
+          new = "    // HMTV v1.0.29 (设置页 D): 多页 ViewPager、底部页数指示器已移除 —— 设置页是单页 5 行信息页。"
+          t = t[:t.index(start_anchor)] + new + "\n" + t[t.index(end_anchor):]
+          p.write_text(t)
+          print("SettingActivity: initViewPager + indicator removed (v1.0.29 settings D4)")
+          # D5: 左栏菜单高亮 highlightMenu() 移除（连同其 javadoc）。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/SettingActivity.java")
+          t = p.read_text()
+          old = "\n".join([
+              "    /**",
+              "     * 左栏菜单文字高亮: 当前页白色, 其他页半透明",
+              "     */",
+              "    private void highlightMenu(int position) {",
+              "        try {",
+              "            int count = mGridView.getChildCount();",
+              "            for (int i = 0; i < count; i++) {",
+              "                View child = mGridView.getChildAt(i);",
+              "                if (child == null) continue;",
+              "                TextView tvName = child.findViewById(R.id.tvName);",
+              "                if (tvName == null) continue;",
+              "                int pos = mGridView.getChildAdapterPosition(child);",
+              "                tvName.setTextColor(getResources().getColor(pos == position ? R.color.color_FFFFFF : R.color.color_FFFFFF_70));",
+              "            }",
+              "        } catch (Throwable th) {",
+              "            th.printStackTrace();",
+              "        }",
+              "    }",
+          ])
+          assert t.count(old) == 1, "SettingActivity highlightMenu not found"
+          new = "    // HMTV v1.0.29 (设置页 D): 左栏菜单高亮已随 ViewPager 一并移除。"
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("SettingActivity: highlightMenu removed (v1.0.29 settings D5)")
+          # D6: 排序联动 mDataRunnable 移除（只服务 ViewPager 切页）。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/SettingActivity.java")
+          t = p.read_text()
+          old = "\n".join([
+              "    private final Runnable mDataRunnable = new Runnable() {",
+              "        @Override",
+              "        public void run() {",
+              "            if (sortChange) {",
+              "                sortChange = false;",
+              "                if (sortFocused != defaultSelected) {",
+              "                    defaultSelected = sortFocused;",
+              "                    mViewPager.setCurrentItem(sortFocused, false);",
+              "                }",
+              "            }",
+              "        }",
+              "    };",
+          ])
+          assert t.count(old) == 1, "SettingActivity mDataRunnable not found"
+          new = "    // HMTV v1.0.29 (设置页 D): 排序联动 mDataRunnable 已移除（只服务 ViewPager 切页）。"
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("SettingActivity: mDataRunnable removed (v1.0.29 settings D6)")
+          # D7: dispatchKeyEvent() 只留开发模式 "0000" 回调桩 —— HomeSettingFragment
+          # （不动它）仍引用 SettingActivity.callback / DevModeCallback，删了会炸编译；
+          # 该 Fragment 不再被实例化，回调实际走不到。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/SettingActivity.java")
+          t = p.read_text()
+          old = "\n".join([
+              "    @Override",
+              "    public boolean dispatchKeyEvent(KeyEvent event) {",
+              "        if (event.getAction() == KeyEvent.ACTION_DOWN) {",
+              "            mHandler.removeCallbacks(mDataRunnable);",
+              "            int keyCode = event.getKeyCode();",
+              "            switch (keyCode) {",
+              "                case KeyEvent.KEYCODE_0:",
+              "                    mHandler.removeCallbacks(mDevModeRun);",
+              '                    devMode += "0";',
+              "                    mHandler.postDelayed(mDevModeRun, 200);",
+              "                    if (devMode.length() >= 4) {",
+              "                        if (callback != null) {",
+              "                            callback.onChange();",
+              "                        }",
+              "                    }",
+              "                    break;",
+              "            }",
+              "        } else if (event.getAction() == KeyEvent.ACTION_UP) {",
+              "            mHandler.postDelayed(mDataRunnable, 200);",
+              "        }",
+              "        return super.dispatchKeyEvent(event);",
+              "    }",
+          ])
+          assert t.count(old) == 1, "SettingActivity dispatchKeyEvent not found"
+          new = "\n".join([
+              "    // HMTV v1.0.29 (设置页 D): 开发模式 \"0000\" 回调桩保留 —— HomeSettingFragment",
+              "    // (不动它) 仍引用 SettingActivity.callback / DevModeCallback, 删了会炸编译;",
+              "    // 该 Fragment 不再被实例化, 回调实际走不到。排序联动的 mDataRunnable 已删。",
+              "    @Override",
+              "    public boolean dispatchKeyEvent(KeyEvent event) {",
+              "        if (event.getAction() == KeyEvent.ACTION_DOWN) {",
+              "            int keyCode = event.getKeyCode();",
+              "            switch (keyCode) {",
+              "                case KeyEvent.KEYCODE_0:",
+              "                    mHandler.removeCallbacks(mDevModeRun);",
+              '                    devMode += "0";',
+              "                    mHandler.postDelayed(mDevModeRun, 200);",
+              "                    if (devMode.length() >= 4) {",
+              "                        if (callback != null) {",
+              "                            callback.onChange();",
+              "                        }",
+              "                    }",
+              "                    break;",
+              "            }",
+              "        }",
+              "        return super.dispatchKeyEvent(event);",
+              "    }",
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("SettingActivity: dispatchKeyEvent dev-mode only (v1.0.29 settings D7)")
+          # D8: onBackPressed() 移除 —— 信息页不改任何配置，返回直接走默认行为，
+          # 不再比对快照、不再重启 HomeActivity。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/SettingActivity.java")
+          t = p.read_text()
+          old = "\n".join([
+              "    @Override",
+              "    public void onBackPressed() {",
+              '        if ((homeSourceKey != null && !homeSourceKey.equals(Hawk.get(HawkConfig.HOME_API, ""))) ||',
+              '                !currentApi.equals(Hawk.get(HawkConfig.API_URL, "")) || !currentLive.equals(Hawk.get(HawkConfig.LIVE_URL, "")) ||',
+              "                homeRec != Hawk.get(HawkConfig.HOME_REC, 0) ||",
+              "                dnsOpt != Hawk.get(HawkConfig.DOH_URL, 0)) {",
+              "            AppManager.getInstance().finishAllActivity();",
+              '            if (currentApi.equals(Hawk.get(HawkConfig.API_URL, "")) & (currentLive.equals(Hawk.get(HawkConfig.LIVE_URL, "")))) {',
+              "                Bundle bundle = new Bundle();",
+              '                bundle.putBoolean("useCache", true);',
+              "                jumpActivity(HomeActivity.class, bundle);",
+              "            } else {",
+              "                jumpActivity(HomeActivity.class);",
+              "            }",
+              "        } else {",
+              "            super.onBackPressed();",
+              "        }",
+              "    }",
+          ])
+          assert t.count(old) == 1, "SettingActivity onBackPressed not found"
+          new = "    // HMTV v1.0.29 (设置页 D): 信息页不改任何配置, 返回直接走默认行为, 不再重启 HomeActivity。"
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("SettingActivity: onBackPressed removed (v1.0.29 settings D8)")
+          print("v1.0.29-settings patch OK")
           PY
           grep -n "app_name\|app_source" app/src/main/res/values/strings.xml | head -3
           grep -n "app_name" app/src/main/res/values-zh/strings.xml
