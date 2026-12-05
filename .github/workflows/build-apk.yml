@@ -6281,6 +6281,408 @@ jobs:
           p.write_text(t)
           print("SettingActivity: diag dialog (v1.0.33 D5)")
           print("v1.0.33 patch OK")
+          # ================= HMTV v1.0.34 (non-destructive refresh, 2026-12-05) =================
+          #   用户真机证实(1.0.33): 配置加载成功(诊断 outcome=success src=network)、Hawk 已自愈,
+          #   但频道 72→0、首页仍空; 点手动刷新源后首页立即变空、30 秒后仍空、进直播返回仍空。
+          #   Gemini + ChatGPT 两路独立复核已收敛(结论一致, 详见方案文档 v1.0.34 节):
+          #   - 结构性根因(源码可证): parseJson 每次加载都清共享台单列表(isFirst=true,
+          #     ApiConfig:882), 新台单还没拉回来就先把 72 频道清零; commitLiveList 的回滚
+          #     快照是清空后拍的, 滚回去也只有占位组。1.0.33 D1/D2 只修了“找不到台单地址”
+          #     这一种失败, 对“地址找到了但列表没回填”毫无作用。
+          #   - D2 另有竞态: 复核轮询 5 次(约 7.5 秒)还 LOADING 就强制开新请求, 新请求
+          #     generation+1 顶掉正在跑的旧请求(OkGo 默认超时 10 秒), 旧请求就算成功也
+          #     被丢弃, 只能靠新请求, 新请求再失败首页就一直空。
+          #   修法(只做评审结论的最小修复, 不加第三套重试, 不猜新根因):
+          #   A. 非破坏性解析: 外部 M3U 配置(FongMi type-0 / proxy)解析时不清旧频道,
+          #      只记台单地址, 真频道由 finishLiveLoad 校验通过、commitLiveList 成功时
+          #      才替换; 内嵌 JSON 仍用原 loadLives, 但加失败保护(失败恢复解析前快照)。
+          #      解析开始先清 sLastConfigLiveUrl(防旧地址当新地址用); 旧占位组随新地址换掉。
+          #   B. D2 缺口重试只在 IDLE 时补位; LOADING 继续等(轮询延到 8 次约 12 秒, 盖住
+          #      10 秒超时); 成功须同时满足 READY 与有真台单(1.0.34 A 起旧频道还在, 只看
+          #      hasReal 会在新台单没回来时误报“已刷新”); READY 但列表空是异常, 只记日志。
+          #   C. finishLiveLoad 提交成功后无条件发一次 TYPE_HOME_LIVE_CHANGED(READY→READY
+          #      时 changed=false, 只靠 changed 发事件会漏掉这次重绘)。
+          #   D. 诊断扩到重拉那步: 请求入口 / 版本门决策 / 提交结果 / 事件是否发出, 各记一行。
+          # A2: ApiConfig.parseJson 开始 —— 先清掉上次的台单地址(防旧地址当新地址用)。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          old = "\n".join([
+              '    private void parseJson(String apiUrl, String jsonStr, String configPrefix, String configName, boolean isFirst) {',
+              '        boolean isMulti = configPrefix != null && !configPrefix.isEmpty();',
+          ])
+          assert t.count(old) == 1, "ApiConfig parseJson 5-arg head not found"
+          new = "\n".join([
+              '    private void parseJson(String apiUrl, String jsonStr, String configPrefix, String configName, boolean isFirst) {',
+              '        // HMTV v1.0.34: 每次解析开始先清掉上次的台单地址 —— 新配置若没 lives、或解析',
+              '        // 失败, 绝不能让旧地址当新地址用(重拉会拉到旧台单)。新地址由下面的 FongMi /',
+              '        // proxy 分支重新记进 sLastConfigLiveUrl(1.0.33 D1)。',
+              '        try { sLastConfigLiveUrl = null; } catch (Throwable ignored) {}',
+              '        boolean isMulti = configPrefix != null && !configPrefix.isEmpty();',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ApiConfig: parseJson clears stale live URL (v1.0.34 A)")
+          # A1: ApiConfig.parseJson —— 外部 M3U 配置解析时不清旧频道(非破坏性解析)。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          old = "\n".join([
+              '        // takagen99: Check if Live URL is setup in Settings, if no, get from File Config',
+              '        if (isFirst) liveChannelGroupList.clear();           //修复从后台切换重复加载频道列表',
+          ])
+          assert t.count(old) == 1, "ApiConfig parseJson live clear not found"
+          new = "\n".join([
+              '        // takagen99: Check if Live URL is setup in Settings, if no, get from File Config',
+              '        // HMTV v1.0.34 A: 非破坏性解析 —— 旧频道先留着, 别在解析阶段清掉。parseJson 每次',
+              '        // 加载都清共享列表(isFirst=true), 新台单还没拉回来就先把 72 频道清零; 若随后',
+              '        // requestLiveList 没跑起来/失败, 首页一直空, 且 commitLiveList 的回滚快照是',
+              '        // 清空后拍的, 滚回去也只有占位组。外部 M3U 配置(FongMi type-0 / proxy)只记',
+              '        // 台单地址, 真频道由 finishLiveLoad 校验通过、commitLiveList 成功时才替换。',
+              '        boolean hmtvExternalM3u = false;',
+              '        java.util.List<com.github.tvbox.osc.bean.LiveChannelGroup> hmtvPreParseGroups = null;',
+              '        try { hmtvPreParseGroups = new java.util.ArrayList<>(liveChannelGroupList); } catch (Throwable ignored) {}',
+              '        if (isFirst) {',
+              '            try {',
+              '                if (infoJson.has("lives") && infoJson.get("lives").getAsJsonArray() != null && infoJson.get("lives").getAsJsonArray().size() > 0) {',
+              '                    com.google.gson.JsonObject hmtvLives0 = infoJson.get("lives").getAsJsonArray().get(0).getAsJsonObject();',
+              '                    String hmtvLivesStr = hmtvLives0.toString();',
+              '                    if (hmtvLivesStr.contains("proxy://")) {',
+              '                        hmtvExternalM3u = true;',
+              '                    } else if (hmtvLives0.has("type") && "0".equals(hmtvLives0.get("type").getAsString()) && hmtvLives0.has("url")) {',
+              '                        String hmtvU = hmtvLives0.get("url").getAsString();',
+              '                        if (hmtvU != null && hmtvU.trim().startsWith("http")) hmtvExternalM3u = true;',
+              '                    }',
+              '                }',
+              '            } catch (Throwable ignored) {}',
+              '            // 外部 M3U: 不清旧频道(等新台单提交成功再替换); 内嵌 JSON/无 lives: 原样清掉重建。',
+              '            if (!hmtvExternalM3u) liveChannelGroupList.clear();',
+              '        }',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ApiConfig: parseJson non-destructive clear (v1.0.34 A)")
+          # A3: ApiConfig.parseJson 内嵌 JSON —— loadLives 加失败保护(失败恢复解析前快照)。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          old = "\n".join([
+              '                    // if FongMi Live URL Formatting exists',
+              '                    if (!lives.contains("type")) {',
+              '                        loadLives(infoJson.get("lives").getAsJsonArray());',
+              '                        synchronized (LIVE_LOAD_LOCK) { liveDataVersion++; }',
+              '                    } else {',
+          ])
+          assert t.count(old) == 1, "ApiConfig parseJson embedded loadLives not found"
+          new = "\n".join([
+              '                    // if FongMi Live URL Formatting exists',
+              '                    if (!lives.contains("type")) {',
+              '                        // HMTV v1.0.34 A: 内嵌 JSON 仍用原 loadLives, 但加失败保护 ——',
+              '                        // loadLives 先清列表再逐条解析, 中途抛异常会把旧列表毁成半空。',
+              '                        // 失败时恢复解析前的快照, 绝不比解析前更空。',
+              '                        try {',
+              '                            loadLives(infoJson.get("lives").getAsJsonArray());',
+              '                            synchronized (LIVE_LOAD_LOCK) { liveDataVersion++; }',
+              '                        } catch (Throwable hmtvTh) {',
+              '                            hmtvTh.printStackTrace();',
+              '                            try {',
+              '                                if (hmtvPreParseGroups != null) {',
+              '                                    liveChannelGroupList.clear();',
+              '                                    liveChannelGroupList.addAll(hmtvPreParseGroups);',
+              '                                }',
+              '                            } catch (Throwable ignored) {}',
+              '                        }',
+              '                    } else {',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ApiConfig: embedded loadLives failure protection (v1.0.34 A)")
+          # A4: ApiConfig.parseJson —— 旧占位组随新地址换掉(防重拉扫描拿到旧地址)。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          old = "\n".join([
+              '                // 去重: 多配置模式下相同直播地址不重复添加',
+              '                boolean liveDup = false;',
+              '                for (LiveChannelGroup exist : liveChannelGroupList) {',
+              '                    if (exist.getGroupName() != null && exist.getGroupName().equals(liveURL_final)) { liveDup = true; break; }',
+              '                }',
+          ])
+          assert t.count(old) == 1, "ApiConfig placeholder dedupe not found"
+          new = "\n".join([
+              '                // HMTV v1.0.34 A: 旧占位组先清掉 —— 1.0.34 起解析不再清旧频道, 若台单地址',
+              '                // 换了, 旧占位组(旧地址)会留在列表里; 重拉的占位扫描取第一个, 会拿到旧地址。',
+              '                // 只清占位组(http://127.0.0.1 开头), 真频道不动; 再按新地址去重添加。',
+              '                try {',
+              '                    java.util.Iterator<com.github.tvbox.osc.bean.LiveChannelGroup> hmtvIt = liveChannelGroupList.iterator();',
+              '                    while (hmtvIt.hasNext()) {',
+              '                        com.github.tvbox.osc.bean.LiveChannelGroup hmtvG = hmtvIt.next();',
+              '                        if (hmtvG != null && hmtvG.getGroupName() != null && hmtvG.getGroupName().trim().startsWith("http://127.0.0.1") && !hmtvG.getGroupName().equals(liveURL_final)) hmtvIt.remove();',
+              '                    }',
+              '                } catch (Throwable ignored) {}',
+              '                // 去重: 多配置模式下相同直播地址不重复添加',
+              '                boolean liveDup = false;',
+              '                for (LiveChannelGroup exist : liveChannelGroupList) {',
+              '                    if (exist.getGroupName() != null && exist.getGroupName().equals(liveURL_final)) { liveDup = true; break; }',
+              '                }',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ApiConfig: stale placeholder cleanup (v1.0.34 A)")
+          # D0: ApiConfig —— 台单加载诊断 helper(与 writeConfigDiag 同一文件、同一 128KB 上限)。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          old = '    private void writeConfigDiag(String resolvedUrl, String outcome) {'
+          assert t.count(old) == 1, "ApiConfig writeConfigDiag signature not found"
+          new = "\n".join([
+              '    // HMTV v1.0.34: 台单加载诊断行 —— 与 writeConfigDiag 同一文件(HMTV-config-diag.txt),',
+              '    // 同一 128KB 上限, 只记加载过程(请求/版本门/提交/事件), 不写令牌/凭证。绝不能抛。',
+              '    private static void writeLiveDiag(String detail) {',
+              '        try {',
+              '            if (detail == null) detail = "";',
+              '            String line = "HMTV-config-diag " + new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(new java.util.Date()) + " " + detail;',
+              '            android.util.Log.i("HMTV", line);',
+              '            java.io.File f = new java.io.File(App.getInstance().getFilesDir(), "HMTV-config-diag.txt");',
+              '            try { if (f.exists() && f.length() > 128L * 1024L) f.delete(); } catch (Throwable ignored) {}',
+              '            java.io.FileOutputStream fos = new java.io.FileOutputStream(f, true);',
+              '            fos.write(line.getBytes("UTF-8"));',
+              '            fos.write(10);',
+              '            fos.flush();',
+              '            fos.close();',
+              '        } catch (Throwable ignored) {}',
+              '    }',
+              '    // HMTV v1.0.34: 数共享列表里的频道总数(诊断用, 提交前后对照)。',
+              '    private static int countLiveChannels() {',
+              '        try {',
+              '            java.util.List<com.github.tvbox.osc.bean.LiveChannelGroup> hmtvGs = com.github.tvbox.osc.api.ApiConfig.get().getChannelGroupList();',
+              '            int hmtvN = 0;',
+              '            if (hmtvGs != null) {',
+              '                for (com.github.tvbox.osc.bean.LiveChannelGroup hmtvG : hmtvGs) {',
+              '                    if (hmtvG != null && hmtvG.getLiveChannels() != null) hmtvN += hmtvG.getLiveChannels().size();',
+              '                }',
+              '            }',
+              '            return hmtvN;',
+              '        } catch (Throwable ignored) {',
+              '            return -1;',
+              '        }',
+              '    }',
+              '    private void writeConfigDiag(String resolvedUrl, String outcome) {',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ApiConfig: live diag helpers (v1.0.34 D)")
+          # D1: ApiConfig.requestLiveList —— 请求入口诊断(URL、force、generation)。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          old = "\n".join([
+              '        final int gen = genTmp;',
+              '        setLiveState(LIVE_STATE_LOADING);',
+          ])
+          assert t.count(old) == 1, "ApiConfig requestLiveList gen not found"
+          new = "\n".join([
+              '        final int gen = genTmp;',
+              '        // HMTV v1.0.34 diag: 重拉入口 —— 记 URL、force、generation。',
+              '        writeLiveDiag("live-request url=" + redactDiagUrl(url) + " force=" + force + " gen=" + gen);',
+              '        setLiveState(LIVE_STATE_LOADING);',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ApiConfig: live-request diag (v1.0.34 D)")
+          # D3a: ApiConfig.finishLiveLoad —— 记提交前状态与频道数、版本门变量。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          old = "\n".join([
+              '    private static void finishLiveLoad(int gen, String url, String body, boolean httpOk) {',
+              '        com.google.gson.JsonArray arr = null;',
+              '        boolean valid = false;',
+          ])
+          assert t.count(old) == 1, "ApiConfig finishLiveLoad head not found"
+          new = "\n".join([
+              '    private static void finishLiveLoad(int gen, String url, String body, boolean httpOk) {',
+              '        // HMTV v1.0.34 diag: 记提交前状态与频道数(与提交后对照)、版本门变量。',
+              '        int hmtvStateBefore = getLiveState();',
+              '        int hmtvChannelsBefore = countLiveChannels();',
+              '        String hmtvVer = "";',
+              '        boolean hmtvVerChecked = false;',
+              '        boolean hmtvVerOk = true;',
+              '        com.google.gson.JsonArray arr = null;',
+              '        boolean valid = false;',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ApiConfig: finishLiveLoad before-values (v1.0.34 D)")
+          # D2: ApiConfig.finishLiveLoad —— 版本门决策诊断(URL、解析出的版本、通过/拒绝)。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          old = '                if (valid && !isPlaylistVersionAcceptable(body, url)) valid = false;'
+          assert t.count(old) == 1, "ApiConfig version gate not found"
+          new = "\n".join([
+              '                // HMTV v1.0.34 diag: 版本门决策。只在 valid 时查门; 门不过则 valid=false。',
+              '                try { hmtvVer = parsePlaylistVersion(body); } catch (Throwable ignored) {}',
+              '                if (valid) {',
+              '                    hmtvVerChecked = true;',
+              '                    hmtvVerOk = isPlaylistVersionAcceptable(body, url);',
+              '                    if (!hmtvVerOk) valid = false;',
+              '                }',
+              '                writeLiveDiag("live-version url=" + redactDiagUrl(url) + " version=" + (hmtvVer == null || hmtvVer.isEmpty() ? "MISSING" : hmtvVer) + " accepted=" + (hmtvVerChecked ? String.valueOf(hmtvVerOk) : "skipped") + " valid=" + valid);',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ApiConfig: version-gate diag (v1.0.34 D)")
+          # D3c: ApiConfig.finishLiveLoad —— 世代过期丢弃也记一行。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          old = "\n".join([
+              '            if (gen != liveRequestGeneration) {',
+              '                // Stale: superseded by a newer request or a config change. Its',
+              '                // waiters were already notified SUPERSEDED; notify nobody here.',
+              '                return;',
+              '            }',
+          ])
+          assert t.count(old) == 1, "ApiConfig finishLiveLoad stale return not found"
+          new = "\n".join([
+              '            if (gen != liveRequestGeneration) {',
+              '                // Stale: superseded by a newer request or a config change. Its',
+              '                // waiters were already notified SUPERSEDED; notify nobody here.',
+              '                // HMTV v1.0.34 diag: 世代过期丢弃(旧请求的成功也被丢弃, 只能靠新请求)。',
+              '                writeLiveDiag("live-finish gen=" + gen + "/" + liveRequestGeneration + " discarded=stale httpOk=" + httpOk + " valid=" + valid + " channelsBefore=" + hmtvChannelsBefore + " stateBefore=" + hmtvStateBefore);',
+              '                return;',
+              '            }',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ApiConfig: stale-discard diag (v1.0.34 D)")
+          # D3d + C: ApiConfig.finishLiveLoad —— 提交结果诊断 + 提交成功后无条件发事件。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          old = "\n".join([
+              '        LiveLoadResult result = ok ? LiveLoadResult.SUCCESS : LiveLoadResult.FAILED;',
+              '        for (LiveLoadCallback c : toNotify) {',
+              '            try {',
+              '                c.onLiveListLoaded(result);',
+              '            } catch (Throwable th) {',
+              '                th.printStackTrace();',
+              '            }',
+              '        }',
+              '        if (changed) postLiveChanged();',
+          ])
+          assert t.count(old) == 1, "ApiConfig finishLiveLoad notify tail not found"
+          new = "\n".join([
+              '        LiveLoadResult result = ok ? LiveLoadResult.SUCCESS : LiveLoadResult.FAILED;',
+              '        for (LiveLoadCallback c : toNotify) {',
+              '            try {',
+              '                c.onLiveListLoaded(result);',
+              '            } catch (Throwable th) {',
+              '                th.printStackTrace();',
+              '            }',
+              '        }',
+              '        // HMTV v1.0.34 diag: 提交结果 —— gen 对 currentGen、valid、版本门、commit、',
+              '        // 提交前后频道数、提交前后状态。',
+              '        int hmtvStateAfter = getLiveState();',
+              '        int hmtvChannelsAfter = countLiveChannels();',
+              '        String hmtvCommit = !valid ? "skipped" : (ok ? "ok" : "failed");',
+              '        writeLiveDiag("live-finish gen=" + gen + "/" + getLiveRequestGeneration() + " httpOk=" + httpOk + " valid=" + valid + " versionOk=" + (hmtvVerChecked ? String.valueOf(hmtvVerOk) : "skipped") + " commit=" + hmtvCommit + " channels=" + hmtvChannelsBefore + "->" + hmtvChannelsAfter + " state=" + hmtvStateBefore + "->" + hmtvStateAfter);',
+              '        // HMTV v1.0.34 C: 提交成功后无条件发一次事件。state 若本来已是 READY、提交后',
+              '        // 仍是 READY, changed=false, 只靠 changed 发事件会漏掉这次重绘, 列表已换新',
+              '        // 但网格不刷新。ok 时必发一次; changed||ok 合并成一次调用, 不重复发。',
+              '        boolean hmtvPosted = (changed || ok);',
+              '        if (hmtvPosted) postLiveChanged();',
+              '        // HMTV v1.0.34 diag: 事件是否发出。',
+              '        writeLiveDiag("live-event posted=" + hmtvPosted + " changed=" + changed + " ok=" + ok);',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ApiConfig: finish diag + unconditional event (v1.0.34 C/D)")
+          # B1: HomeActivity 复核 —— 成功须同时满足 READY 与有真台单(防旧频道误报)。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = p.read_text()
+          old = "\n".join([
+              '                if (com.github.tvbox.osc.api.ApiConfig.hasRealLiveList()) {',
+              '                    // 补发一次事件: 兜住刷新分支发事件时 fragment 尚未注册/创建的丢失情况;',
+          ])
+          assert t.count(old) == 1, "HomeActivity refresh check success not found"
+          new = "\n".join([
+              '                // HMTV v1.0.34 B: 成功须同时满足 READY 与有真台单。1.0.34 A 起解析不再',
+              '                // 清旧频道, 刷新中旧频道还在, 只看 hasReal 会在新台单还没回来时误报“已刷新”。',
+              '                if (com.github.tvbox.osc.api.ApiConfig.hasRealLiveList() && com.github.tvbox.osc.api.ApiConfig.getLiveState() == com.github.tvbox.osc.api.ApiConfig.LIVE_STATE_READY) {',
+              '                    // 补发一次事件: 兜住刷新分支发事件时 fragment 尚未注册/创建的丢失情况;',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("HomeActivity: refresh success needs READY+real list (v1.0.34 B)")
+          # B2: HomeActivity 复核 —— READY 但列表空是异常状态, 只记日志。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = p.read_text()
+          old = '                int homeLiveState = com.github.tvbox.osc.api.ApiConfig.getLiveState();'
+          assert t.count(old) == 1, "HomeActivity homeLiveState decl not found"
+          new = "\n".join([
+              '                int homeLiveState = com.github.tvbox.osc.api.ApiConfig.getLiveState();',
+              '                // HMTV v1.0.34 B: READY 但列表空是异常状态(正常 READY 应有真台单), 只记',
+              '                // 日志, 不当成功、也不在这里重试; 下面按 LOADING/FAILED/IDLE 分流处理。',
+              '                if (homeLiveState == com.github.tvbox.osc.api.ApiConfig.LIVE_STATE_READY) {',
+              '                    try { android.util.Log.w("HMTV", "refresh check: READY but no real live list"); } catch (Throwable ignored) {}',
+              '                }',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("HomeActivity: READY-but-empty log (v1.0.34 B)")
+          # B3: HomeActivity 复核 —— LOADING 继续等, 轮询延到 8 次(盖住 10 秒超时)。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = p.read_text()
+          old = '                if (homeLiveState == com.github.tvbox.osc.api.ApiConfig.LIVE_STATE_LOADING && homeRefreshCheckCount < 5) {'
+          assert t.count(old) == 1, "HomeActivity LOADING poll not found"
+          new = "\n".join([
+              '                // HMTV v1.0.34 B: LOADING 继续等 —— OkGo 默认超时 10 秒, 5 次轮询(7.5 秒)',
+              '                // 就停会把还没超时的请求误判为“没跑起来”。8 次(12 秒)盖住 10 秒超时。',
+              '                if (homeLiveState == com.github.tvbox.osc.api.ApiConfig.LIVE_STATE_LOADING && homeRefreshCheckCount < 8) {',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("HomeActivity: LOADING poll extended (v1.0.34 B)")
+          # B4: HomeActivity 复核 —— 缺口重试只在 IDLE 时补位(修 D2 竞态)。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = p.read_text()
+          old = "\n".join([
+              '                // HMTV v1.0.33 D2: 配置成功但列表空的缺口。parseJson 每次加载都清共享',
+              '                // 列表(isFirst=true), 若重拉台单没跑起来(地址找不着直接返回), 状态仍是',
+              '                // 旧的 READY, 既不 LOADING 也不 FAILED, 上面两条都不触发, 直接掉到',
+              '                // 失败 Toast、首页一直空。刷新前有真台单时再强制重拉一次(D1 已保证地址',
+              '                // 取自刚解析的配置), 重新复核; 只补一次。注意: 旧列表已被 parseJson 清',
+              '                // 掉, 这里没有可“重绘”的旧台单, 只能靠重拉台单把它拉回来, 绝不能在列表',
+              '                // 空时报“已刷新”。',
+              '                if (homeRefreshHadRealList && !homeRefreshGapRetried) {',
+              '                    homeRefreshGapRetried = true;',
+              '                    try { com.github.tvbox.osc.api.ApiConfig.reloadHomeLiveListForManualRefresh(); } catch (Throwable ignored) {}',
+              '                    mHandler.postDelayed(homeRefreshCheckRunnable, 2000);',
+              '                    return;',
+              '                }',
+          ])
+          assert t.count(old) == 1, "HomeActivity D2 gap retry not found"
+          new = "\n".join([
+              '                // HMTV v1.0.34 B: 缺口重试只在 IDLE 时补位。刷新前 invalidateLiveLoad-',
+              '                // ForConfigChange 已把状态置成 IDLE, 所以“配置成功但列表空”时状态应是',
+              '                // IDLE(请求根本没发起), 而不是 1.0.33 假设的“旧 READY”。LOADING 时绝不',
+              '                // 能强制开新请求(新请求 generation+1 会顶掉正在跑的旧请求, 旧请求就算',
+              '                // 成功也被丢弃; OkGo 默认超时 10 秒, 轮询 7.5 秒就重试会丢掉一次本可',
+              '                // 成功的回包); FAILED 已有上面的一次重试; READY 但列表空是异常状态,',
+              '                // 只记日志不重试。刷新前有真台单时再强制重拉一次(D1 已保证地址取自刚',
+              '                // 解析的配置), 重新复核; 只补一次。',
+              '                if (homeLiveState == com.github.tvbox.osc.api.ApiConfig.LIVE_STATE_IDLE && homeRefreshHadRealList && !homeRefreshGapRetried) {',
+              '                    homeRefreshGapRetried = true;',
+              '                    try { com.github.tvbox.osc.api.ApiConfig.reloadHomeLiveListForManualRefresh(); } catch (Throwable ignored) {}',
+              '                    mHandler.postDelayed(homeRefreshCheckRunnable, 2000);',
+              '                    return;',
+              '                }',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("HomeActivity: gap retry IDLE-only (v1.0.34 B)")
+          # B5: HomeActivity 复核 —— 失败文案里的轮询时长随 B3 改成约 12 秒。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = p.read_text()
+          old = '                // 仍无真台单: 失败已重试过、或加载超过约 7.5 秒未落定。报失败; 若加载'
+          assert t.count(old) == 1, "HomeActivity 7.5s comment not found"
+          new = '                // 仍无真台单: 失败已重试过、或加载超过约 12 秒未落定。报失败; 若加载'
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("HomeActivity: poll timeout comment (v1.0.34 B)")
+          print("v1.0.34 patch OK")
           PY
           grep -n "app_name\|app_source" app/src/main/res/values/strings.xml | head -3
           grep -n "app_name" app/src/main/res/values-zh/strings.xml
