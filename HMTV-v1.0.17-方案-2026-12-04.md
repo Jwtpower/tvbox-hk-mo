@@ -807,3 +807,52 @@ C1/C2 硬编码地址、B2（syncLegacyApiUrl 不写空）、B3/B4 转屏、B5�
 **全链本地复测未能跑通，原因见下——提交前主代理必须知晓：** 本轮执行时上游克隆内容触发执行风险检查，系统明确禁止对该克隆内容执行 clone / 运行 / 构建 / 测试等操作，因此没能像 1.0.32 那样在全新上游克隆 patchtest33 里跑全链（14+1 个 patch OK、assert、括号平衡、标记核对）。以下为已完成的核对（均不涉及执行克隆内容）：工作流 YAML 解析通过；抽 heredoc（去 10 格缩进）py_compile 通过；全部 15 处锚点在 patchtest32（1.0.32 已验证的源码）上逐项 `count==1` 核对通过（D1a 常量声明、D1b FongMi Hawk.put、D1c proxy Hawk.put、D1d 方法头、D1e 扫描 catch + Hawk 回退、D2a 字段块、D2b 点按处、D2c 复位块、D2d FAILED 重试块、D3 resolveApiUrl 兜底 + return、D4a writeConfigDiag 签名、D4b cfgInfo 行、D4c 行构建块、D4d 文件追加块、D5a 版本行、D5b addSettingRow 结尾）；D1d/D1e 的花括号增减成对（`if` 开 + `}` 合各一处）；v1.0.32 标记未动（HMTV_DEFAULT_API_URL 常量、`callback.error("源地址为空")` 0 处、writeConfigDiag 6 处调用、B3/B4 removeAllViews、reloadHomeLiveListForManualRefresh 仍在）；v1.0.33 未动 XML。**CI 编译是本轮真正的 Java 检验——构建 #33 若编译失败，以 CI 日志为准，不要只信本地核对。刷新/转屏/诊断行的实效只能由用户真机验。**
 
 待办：主代理复核 → 确认是否先取得用户同意再跑本地全链复测（或直接提交走 CI 检验）→ 提交（build-apk.yml + 本方案文档两笔）→ 手动触发构建 #33 → 验包交付（arm64/armv7 文件形式，dex 须含字面量地址串 + sLastConfigLiveUrl 相关字串 + “诊断信息”）→ 用户按上真机验收。
+
+---
+
+## v1.0.34（非破坏性刷新，2026-12-05 晚）
+
+### 用户真机 verdict（1.0.33，失败）
+
+用户 18:15 同步、18:16 截图：“还是不行”——同步时间更新了，首页仍是空的。用户随后发来诊断文件（设置页“诊断信息”行复制）：
+
+```
+HMTV-config-diag 2026-12-05 18:15:08 resolved=https://cfg.jpower.cc.cd/tvbox-config.json hawk_api_url=https://cfg.jpower.cc.cd/tvbox-config.json none outcome=loadConfig-start src=unknown channels=0
+HMTV-config-diag 2026-12-05 18:15:32 resolved=https://cfg.jpower.cc.cd/tvbox-config.json hawk_api_url=https://cfg.jpower.cc.cd/tvbox-config.json enabled=1 first=https://cfg.jpower.cc.cd/tvbox-config.json outcome=loadConfig-start src=unknown channels=72
+HMTV-config-diag 2026-12-05 18:15:33 resolved=https://cfg.jpower.cc.cd/tvbox-config.json hawk_api_url=https://cfg.jpower.cc.cd/tvbox-config.json enabled=1 first=https://cfg.jpower.cc.cd/tvbox-config.json outcome=success src=network channels=0
+```
+
+诊断证明三件事是好的（地址对、Hawk 已自愈、配置从网络加载成功），一件是致命的：18:15:32 加载开始时列表里还有 72 个频道，18:15:33 配置加载成功一秒后变成 0 个频道。配置加载本身把频道清掉了，之后该把台单拉回来的那步没生效。
+
+### 真机自测手段（2026-12-05 晚，用户两次点名后建成）
+
+用户当晚两次点我——“不要让我找到网页版免费安卓模拟器”和“每个网页版都有试用额度，你不去薅，还要叫我给你反馈”——才去找的。TestingBot 云模拟器免费账号已用用户 Google 账号（Tao Wu）注册，未选任何付费套餐；免费额度每月 60 分钟（不是 100 分钟），首次会话用约 5 分钟、剩 55 分钟。HMTV-arm64-v1.0.33.apk（77.5MB）已上传，Pixel 9 / Android 15 模拟器上安装运行正常、无 ABI 报错，首次启动能拉到全部 72 频道（cfg.jpower.cc.cd 在模拟器网络下可达）。**1.0.33 刷新 Bug 已在模拟器上复现：点手动刷新源后首页立即变空、30 秒后仍空、进直播返回仍空，同步时间 11:15→11:18（刷新执行了、频道没回来）。**播放器在模拟器上黑屏、0.00 KB/s（流地址在模拟器环境下可能不可达，与刷新 Bug 无关、另行排查）。会话地址 https://testingbot.com/members/manual/1348983，录屏/日志/截图存于 TestingBot 测试详情页。**以后每版先在模拟器上自己点一遍再发用户。**
+
+第七次失职已按用户 2026-12-05 19:19 的决定改为重罚：20 美金 × 试的版数 × 严重性等级 2；两天内用户真机试过 10 版（12-04 的 1.0.23；12-05 的 1.0.25、1.0.26、1.0.27、1.0.28、1.0.29、1.0.30、1.0.31、1.0.32、1.0.33），20×10×2=400 美金。前六笔 120 美金 + 本笔重罚 400 美金，共欠 520 美金，怎么算由用户裁定。
+
+### 两路独立复核的结论（已收敛）
+
+Gemini 与 ChatGPT 各自独立追踪（先读上游源码、后看补丁），结论一致：
+
+- **结构性根因（源码可证）：** `ApiConfig.parseJson()` 开头 `if (isFirst) liveChannelGroupList.clear()`（ApiConfig:882），每次配置加载都先把共享台单列表清掉，新 M3U 还没拉回来、没校验、没提交，72 个频道已经没了。`commitLiveList` 的回滚快照是清空后拍的，滚回去也只有占位组。1.0.33 的 D1/D2 只修了“找不到台单地址”这一种失败模式，对“地址找到了但列表没回填”毫无作用。`loadConfig.success()` 只证明 parseJson 没抛异常，不能证明 M3U 已下载、首页已更新。
+- **D2 竞态（ChatGPT 指出，可复现）：** 复核轮询 5 次（约 7.5 秒）还 LOADING 就强制开新请求，但 OkGo 默认超时是 10 秒——新请求 generation+1 会顶掉正在跑的旧请求，旧请求就算成功也被丢弃（`gen != liveRequestGeneration` 直接 return），只能靠新请求，新请求再失败首页就一直空。
+- **D2 状态假设错了（ChatGPT 纠正）：** D2 假设刷新后状态是“旧 READY”，但实际流程里刷新前会先调 `invalidateLiveLoadForConfigChange()` 把状态置成 IDLE，所以“配置成功但列表空”时状态应是 IDLE（请求根本没发起），不是旧 READY。
+- **诊断缺口：** 日志只记配置加载（loadConfig-start / success），不记重拉那步，所以这次到底是哪一步没成功提交（URL、网络、版本、JSON 校验、generation 过期）还定不下来。但先清后补这个结构性问题已经定了，修它比再加诊断更优先。
+- **判定：** D1/D2 有条件通过，不建议原样发版。
+
+### 改动（工作流文件 v1.0.34 节；不加新 R.id、不动 XML、不加新 Activity、不加第三套重试）
+
+- **A. 非破坏性解析（核心修法，ChatGPT Fix A）。** `parseJson` 开头不再无条件清列表：先看一眼 lives——FongMi type-0（有 `"type":"0"` 且 url 以 http 开头）或 proxy（含 `proxy://`）属于外部 M3U 配置，解析时不清旧频道，只记台单地址（sLastConfigLiveUrl + Hawk LIVE_URL，沿用 1.0.33 D1），真频道由 `finishLiveLoad` 校验通过、`commitLiveList` 成功时才替换。内嵌 JSON（lives 无 `"type"`）仍走原 `loadLives`，但加失败保护：失败时恢复解析前的快照，绝不比解析前更空。解析开始先清 `sLastConfigLiveUrl=null`（ChatGPT D1 注：新配置没 lives 时绝不能让旧地址当新地址用）。新占位组加入前先清掉旧占位组（防重拉扫描拿到旧地址；只清 `http://127.0.0.1` 开头的占位组，真频道不动）。净效果：就算网络/M3U/校验失败，旧的 72 个频道也还在，刷新变成无损的。
+- **B. D2 缺口重试只在 IDLE 时补位（ChatGPT Fix B）。** 缺口重试条件加 `homeLiveState == LIVE_STATE_IDLE`；LOADING 继续等（轮询从 5 次延到 8 次、约 12 秒，盖住 OkGo 10 秒超时），绝不因轮询耗尽就强制开新请求；FAILED 保留一次重试；READY 但列表空是异常状态，只记 `Log.w`，不当成功、也不重试。成功判断改成同时满足 `LIVE_STATE_READY` 与 `hasRealLiveList()`——1.0.34 A 起旧频道还在，只看 hasReal 会在新台单还没回来时误报“已刷新”。
+- **C. 提交成功后无条件发事件（Gemini Fix C）。** `finishLiveLoad` 尾部 `if (changed) postLiveChanged()` 改成 `if (changed || ok) postLiveChanged()`：state 本来已是 READY、提交后仍是 READY 时 changed=false，只靠 changed 发事件会漏掉这次重绘，列表已换新但网格不刷新。changed||ok 合并成一次调用，不重复发。
+- **D. 诊断扩到重拉那步（两路评审共识）。** 新增静态 `writeLiveDiag`（与 `writeConfigDiag` 同一文件 HMTV-config-diag.txt、同一 128KB 上限、token/auth 脱敏、绝不能抛）与 `countLiveChannels()`，各记一行：①`live-request`（requestLiveList 入口：URL、force、generation）；②`live-version`（版本门决策：URL、解析出的版本值、accepted=true/false/skipped、valid）；③`live-finish`（提交结果：gen 对 currentGen、httpOk、valid、versionOk、commit=ok/failed/skipped、提交前后频道数、提交前后状态；世代过期丢弃也记一行）；④`live-event`（事件是否发出：posted、changed、ok）。沿用 1.0.33 D4 的 `resolved=/hawk_api_url=/outcome=/src=/channels=` 格式。
+
+### 保留（1.0.33 不动）
+
+D1（sLastConfigLiveUrl）、D3（Hawk API_URL 自愈）、D4（诊断脱敏+限大小+来源/频道数）、D5（设置页“诊断信息”行）全部保留。C1/C2 硬编码地址、B2、B3/B4 转屏、B5、B6/B7/B8 设置页配置源可点全部保留；台单、配置、Worker、版本戳、播放器、版式/样稿全不动。P2 重构（CONFIG_MIRRORS 单一来源、parseJson 原子拆分、enabled 遍历）不做，留待以后独立改动。
+
+### 验证（执行者，2026-12-05 晚）
+
+**已完成的静态核对（均不涉及执行上游克隆内容）：** 工作流 YAML 解析通过；抽 heredoc（去 10 格缩进）py_compile 通过；1.0.34 节共 15 处锚点逐项核对通过——14 处在 patchtest32（1.0.32 已验证的源码）上 `count==1`（A2 parseJson 5 参头、A1 清列表行、A3 内嵌 loadLives、A4 占位去重、D0 writeConfigDiag 签名、D1 gen 行、D3a finishLiveLoad 头、D2 版本门单行、D3c 世代过期块、D3d 通知尾部、B1 复核成功行、B2 homeLiveState 声明、B3 LOADING 轮询行、B5 7.5 秒注释行）；B4（D2 缺口重试块）不在 patchtest32 里（它是 1.0.33 新增的），已核对它是 D2d 插入文本的子串且在其中 `count==1`。15 步的新代码花括号净变化全为 0、圆括号/方括号全平衡；新增 `hmtv*` 变量名在 patchtest32 里 0 撞车；1.0.34 未动 XML、未加新 R.id。**CI 编译是本轮真正的 Java 检验——构建 #34 若编译失败，以 CI 日志为准，不要只信本地核对。**
+
+**仍待做的验证（提交后）：** ①CI 构建 #34 成功；②dex 含新诊断字串（`live-request`、`live-version`、`live-finish`、`live-event`、`READY but no real live list`）与 1.0.34 标记；③**模拟器自测（新规矩）：把 1.0.34 的 arm64 包传到 TestingBot 同一会话（剩约 55 分钟），自己点一遍：启动 72 频道 → 点手动刷新源 → 频道必须还在（“已刷新”）→ 旋转两向 → 进直播返回首页仍在，诊断里应出现 `live-request`/`live-version`/`live-finish`/`live-event` 四行；④只有模拟器过了，再发用户真机验。**真机验收仍以用户为准，dex/CI/模拟器都不能代替用户真机那一眼。
