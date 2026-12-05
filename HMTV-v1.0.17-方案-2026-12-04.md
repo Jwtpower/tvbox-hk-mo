@@ -768,3 +768,42 @@ P1：⑤ joinFlight 分支加 !force 判断（ChatGPT P1-1）；⑥ finishLiveLo
 YAML 解析通过；抽 heredoc（去 10 格缩进，5818 行）py_compile 通过；全链打印全部 14 个 patch OK（v1.0.17、v1.0.17b、v1.0.21、v1.0.22、v1.0.23、v1.0.25、v1.0.26、v1.0.27、v1.0.28、v1.0.29、v1.0.29-settings、v1.0.30、v1.0.31、v1.0.32），全部 assert（锚点 count==1）通过；v1.0.32 标记逐项核对全在——HMTV_DEFAULT_API_URL 常量 1 处、Hawk 默认值 1 处、兜底赋值 2 处（resolveApiUrl + loadConfig）、resolveApiUrl 内 getRes() 0 处、`callback.error("源地址为空")` 0 处、writeConfigDiag 定义 1 处、调用 6 处、HMTV-config-diag.txt 2 处、字面量地址串在 ApiConfig 源码 2 处（常量 + CONFIG_MIRRORS）；括号平衡（状态机分词器，跳过注释与字符串/字符字面量）ApiConfig/ConfigManager/UserFragment/HomeActivity/SettingActivity 五文件 depth 全 0；此前改过的三处 XML（activity_home、item_source_tag、shape_user_home）well-formed；v1.0.32 未动 XML；1.0.30 的 reloadHomeLiveListForManualRefresh 与 1.0.31 的 B3/B4（UserFragment removeAllViews）标记仍在。**刷新/转屏实效未在真机验证（只能由用户真机验）。CI 编译仍是真检验。**
 
 待办：主代理复核 → 提交（build-apk.yml + 本方案文档两笔）→ 手动触发构建 #32 → 验包交付（arm64/armv7 文件形式）→ 用户按上真机验收。
+
+## v1.0.33 手动刷新清空首页（2026-12-05，1.0.32 真机证实；只修刷新这条路，不动版式/台单/播放）
+
+### 用户定（真机复现，原话）
+
+1.0.32 上：打开 App 首页完整（分组 + 正在播放 + 网格）；点“手动刷新源”后首页全空（同步时间更新到 17:23，不再报“源地址为空”）；关掉重进，首页又完整回来。用户原话：“能刷新但是你看一下显示不出来”“登录时有完整界面，刷新后没了”“再登录又有了”。
+
+### 定位（代码可证，根因在刷新路径，不在配置地址）
+
+- 配置地址已修住：1.0.32 的 C1/C2 让配置正常拉取（同步时间 17:23 即证），台单地址 https://cfg.jpower.cc.cd/hk-mo-tw.m3u 实测 HTTP 200、100 条、版本戳 20261205，启动路径正常。
+- 真正的链条（patchtest32 源码逐行核对）：单配置 `parseJson(apiUrl, json)` 调 5 参版传 `isFirst=true`（ApiConfig:783），`parseJson` 里 `if (isFirst) liveChannelGroupList.clear()`（ApiConfig:882）——**每次配置加载都清共享台单列表**，只留一个占位组（FongMi 分支把台单地址 Base64 包成 `http://127.0.0.1:9978/proxy?do=live&type=txt&ext=…` 加进列表）；真分组只能靠随后 `requestLiveList → finishLiveLoad → commitLiveList → loadLives` 从台单重新拉回来。
+- 刷新时 `reloadHomeLiveListForManualRefresh()`（1.0.30）只从占位组扫描（解 `ext` 参数）或 Hawk LIVE_URL 找台单地址，找不着就直接返回、`requestLiveList` 永不调用，真分组永不回填，首页一直空。重启走启动路径正常拉台单，所以“再登录又有了”。
+- 1.0.31 B5 只保“刷新失败”（`getConfigLoadOk()==false`）时重绘旧台单；配置成功但台单没回来时，状态还是旧的 READY（既不 LOADING 也不 FAILED），B5 不触发，延时复核直接掉到“频道加载失败”Toast——这就是缺口。
+
+### 改动（工作流文件 v1.0.33 节，D1–D5；不加新 R.id、不动 XML、不加新 Activity）
+
+- **D1 刷新重拉先用刚解析出的台单地址。** ApiConfig 新增 `private static volatile String sLastConfigLiveUrl`；`parseJson` 的 FongMi 分支（type 0，明文 url）与 proxy 分支（ext 参数解出的地址）在写 Hawk LIVE_URL 的同时记到该字段；`reloadHomeLiveListForManualRefresh()` 先用该字段，空时才跑占位组扫描，再退回 Hawk LIVE_URL。占位组/Hawk 不再是单点故障。
+- **D2 延时复核补“配置成功但列表空”的缺口。** HomeActivity 新增 `homeRefreshHadRealList`（点按刷新前先记下内存里是否有真台单）与 `homeRefreshGapRetried`（缺口重试只补一次，随复核周期复位）；复核时配置成功、无真台单、且既不 LOADING 也不 FAILED（状态仍是旧 READY），若刷新前有真台单则再强制重拉一次台单（D1 已保证地址取自刚解析的配置）并重新复核。**注意：没有按字面做“重绘旧台单”分支**——`parseJson` 每次加载都清列表，配置成功后内存里已没有旧台单可重绘，重绘只能画出空列表并误报“已刷新”；唯一能把台单拉回来的办法是重拉台单，所以 D2 的缺口分支是强制重拉 + 重新复核，只有复核时 `hasRealLiveList()` 为真才报“已刷新”。
+- **D3 Hawk 自愈（Gemini 评审，最便宜的高价值修复）。** `resolveApiUrl` 的 C1 兜底分支（地址为空赋字面量）同时 `Hawk.put(HawkConfig.API_URL, HMTV_DEFAULT_API_URL)` 把空串洗掉；否则 Hawk.API_URL 永久是 ""，设置框预填空白、直读 Hawk 的代码仍拿空串。
+- **D4 诊断加固（ChatGPT P1，便宜）。** `writeConfigDiag`：新增 `redactDiagUrl`，`?token=`/`&token=`/`?auth=`/`&auth=` 的参数值记成 `***`（只写地址与结果，不写令牌/凭证的注释与实现一致）；文件超 128KB 时删掉从头重写（免无限膨胀）；每行追加最终来源 `src=`（success=network、带 cache-ok=cache、fetch/parse-failed=none）与当时共享列表里的频道数 `channels=`（配置加载时台单尚未拉取，数为当时列表内的频道数）。
+- **D5 设置页加“诊断信息”行（用户刚证实必须加）。** 用户在手机文件管理器里进 Android/data 想找 HMTV-config-diag.txt，Android 弹“由于 Android 限制，此文件夹的内容只能在电脑上显示”——Android 11+ 分区存储挡住了，普通文件管理器打不开别的 App 的 data 目录，诊断文件不能只放在 App 私有 files 目录。SettingActivity 在 5 行下面加一行“诊断信息”（只读行，点开系统 AlertDialog + ScrollView + TextView 显示诊断全文，底部“复制”按钮经 ClipboardManager 复制到剪贴板；读不到文件显示“暂无诊断记录”）。不引新布局、不加新 R.id、不动现有 5 行的版式；读文件全程 try/catch，读失败不崩。
+
+### 未改项
+
+C1/C2 硬编码地址、B2（syncLegacyApiUrl 不写空）、B3/B4 转屏、B5（保留，D2 是它的延伸）、B6/B7/B8 设置页配置源可点全部保留；台单、配置、Worker、版本戳、播放器、版式/样稿全不动。P2 重构（CONFIG_MIRRORS 单一来源、parseJson 原子拆分、enabled 遍历）不做，留待以后独立改动。
+
+### 残留风险
+
+① D1 的字段只在 parseJson 的两条分支里写；若将来配置格式变了（lives[0] 既无 type 又无 proxy ext），字段长期是旧值，后备扫描/Hawk 仍会接手，但可能拉到旧台单地址——诊断文件会写明来源；② D2 的缺口重试只补一次，若台单地址本身拉不到（网络断），仍报“频道加载失败”，首页空着（与刷新前有台单的状态不一致，但这是网络失败的真实结果，不再误报成功）；③ D4 的 `channels=` 是诊断时刻共享列表内的频道数，不是最终台单总数；④ 诊断文件仍在 App 私有 files 目录，D5 只是给了 App 内查看/复制的入口，文件本身仍需用户在设置里打开复制。
+
+### 真机验收（用户按此验）
+
+①打开 App → 首页完整（72 台，分组 + 正在播放 + 网格）；②点“手动刷新源”→ 约 1.5 秒后“已刷新”，频道都在（不再全空）；③关掉重进 → 首页仍完整；④横竖屏来回转 → 不闪退；⑤设置页点“配置源”行 → 弹出地址对话框，当前地址已预填（D3 自愈后不再是空白）；⑥设置页点“诊断信息”行 → 能看到诊断内容（应有 `resolved=https://cfg.jpower.cc.cd/tvbox-config.json, hawk_api_url=… , outcome=success src=network` 之类的行），点“复制”后能粘贴出来；⑦进直播再返回，首页仍在。
+
+### 验证（执行者，2026-12-05）
+
+**全链本地复测未能跑通，原因见下——提交前主代理必须知晓：** 本轮执行时上游克隆内容触发执行风险检查，系统明确禁止对该克隆内容执行 clone / 运行 / 构建 / 测试等操作，因此没能像 1.0.32 那样在全新上游克隆 patchtest33 里跑全链（14+1 个 patch OK、assert、括号平衡、标记核对）。以下为已完成的核对（均不涉及执行克隆内容）：工作流 YAML 解析通过；抽 heredoc（去 10 格缩进）py_compile 通过；全部 15 处锚点在 patchtest32（1.0.32 已验证的源码）上逐项 `count==1` 核对通过（D1a 常量声明、D1b FongMi Hawk.put、D1c proxy Hawk.put、D1d 方法头、D1e 扫描 catch + Hawk 回退、D2a 字段块、D2b 点按处、D2c 复位块、D2d FAILED 重试块、D3 resolveApiUrl 兜底 + return、D4a writeConfigDiag 签名、D4b cfgInfo 行、D4c 行构建块、D4d 文件追加块、D5a 版本行、D5b addSettingRow 结尾）；D1d/D1e 的花括号增减成对（`if` 开 + `}` 合各一处）；v1.0.32 标记未动（HMTV_DEFAULT_API_URL 常量、`callback.error("源地址为空")` 0 处、writeConfigDiag 6 处调用、B3/B4 removeAllViews、reloadHomeLiveListForManualRefresh 仍在）；v1.0.33 未动 XML。**CI 编译是本轮真正的 Java 检验——构建 #33 若编译失败，以 CI 日志为准，不要只信本地核对。刷新/转屏/诊断行的实效只能由用户真机验。**
+
+待办：主代理复核 → 确认是否先取得用户同意再跑本地全链复测（或直接提交走 CI 检验）→ 提交（build-apk.yml + 本方案文档两笔）→ 手动触发构建 #33 → 验包交付（arm64/armv7 文件形式，dex 须含字面量地址串 + sLastConfigLiveUrl 相关字串 + “诊断信息”）→ 用户按上真机验收。
