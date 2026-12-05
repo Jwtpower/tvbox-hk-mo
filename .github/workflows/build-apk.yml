@@ -6738,6 +6738,142 @@ jobs:
           p.write_text(t)
           print("HomeActivity: initViewPager first-build-only (v1.0.35)")
           print("v1.0.35 patch OK")
+          # ================= HMTV v1.0.36 (sidebar 收藏 opens the 收藏 group, 2026-12-06) =================
+          #   故障: 侧边栏点“收藏”直接进播放器、只见正在播的频道, 看不到收藏列表。
+          #   长按收藏本身正常(Hawk 已存、Toast 正常、收藏组已生成)。
+          #   根因(两路评审 Gemini + ChatGPT 独立确认, 结论一致):
+          #   - HomeActivity switchNav(3) 无参调 jumpActivity(LivePlayActivity.class)。
+          #   - LivePlayActivity 没有 showFav 处理; initLiveState() 结尾把左面板设为
+          #     INVISIBLE, 并选中上次播放的分组, 不是收藏组。
+          #   - 收藏组 injectFavGroup() 确实在分组列表 0 号位生成了, 但被隐藏且未被选中。
+          #   修法: 方案 B(两路评审一致推荐)——不新增 flag, 复用已有的 groupIndex /
+          #   channelIndex 参数, channelIndex = -1 表示“只选组、不切台”的浏览信号。
+          #   但按任务书字面写方案 B 会失败, 写补丁前逐行核对上游 + 已打补丁代码后发现三处
+          #   必须补的缺口(均已证实, 非推测):
+          #   缺口 1(方案 B 前提不成立, 且有害): 任务书称“首页算不出收藏组下标, 须把注入
+          #     点上移到共享层”。实际 injectFavGroup() 只在收藏非空时插入, 且固定
+          #     add(0, favGroup) + reindexGroups(), 所以播放器列表里收藏组恒为 0 号位,
+          #     首页只读 Hawk 判空即可算出下标 0, 不需要共享层注入; 而注入共享层会让首页
+          #     网格(UserFragment.refreshHomeChannelGrid 读 ApiConfig 共享列表)多出一格
+          #     “收藏”, 破坏已确认的样稿版式, 且共享层收藏会随长按切换而变旧(播放器每次
+          #     入口重建, 共享层不重建)。所以不做共享层注入; 按名校验放在播放器侧(见 F2)。
+          #   缺口 2(-1 会被吃掉): 已打补丁的 initLiveState() 有两处拦截 -1——v1.0.23
+          #     round 3 旧入口分支把 -1 判越界、用 homeSafeLastChannel() 换成上次播放;
+          #     round 5 终点检查见 -1 就 Toast“暂无可播放频道”并 finish()。不改这两处,
+          #     -1 到不了 selectChannelGroup(), 故障原样复发。F2a/F2b 只放行“组名确为
+          #     收藏”的 -1, 其余照旧。
+          #   缺口 3(showChannelList 会盖掉收藏组): showChannelList() 按“当前正在播的
+          #     台”(静态 currentChannelGroupIndex, 上次播放的分组)重载频道列表并聚焦,
+          #     若直接在 selectChannelGroup(收藏, -1) 后调用它, 面板显示的是上次播放的
+          #     分组, 不是收藏。F2c 先把 current* 指向收藏组(第 1 条用于聚焦, 此时并未
+          #     播放; 选台后 playChannel() 会重写), 再调 showChannelList()。
+          #   不做的: 不新增 Intent extra 键、不改 INVISIBLE 收尾、不碰定时器、不碰
+          #   AndroidManifest 启动模式、不引入 onNewIntent、不改 injectFavGroup()/Hawk。
+          # F1: HomeActivity.switchNav(3) —— 先判空, 非空带 groupIndex=0 / channelIndex=-1 进播放器。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = read(p)
+          old = "\n".join([
+              '        if (index == 3) {',
+              '            jumpActivity(LivePlayActivity.class);',
+              '            return;',
+              '        }',
+          ])
+          assert t.count(old) == 1, "HomeActivity switchNav(3) anchor not found"
+          new = "\n".join([
+              '        if (index == 3) {',
+              '            // HMTV v1.0.36: 侧栏“收藏”直接定位到直播收藏分组浏览, 不切台。',
+              '            // 收藏组在播放器列表里恒为 0 号位(injectFavGroup() 只在收藏非空时插入,',
+              '            // 且固定 add(0, favGroup) + reindexGroups(); 共享层不含收藏组, 不做',
+              '            // 共享层注入, 首页网格也不因此多出一格)。先判空: 无收藏不启动播放器。',
+              '            java.util.Set<String> favNames = Hawk.get("live_fav_channels", new java.util.HashSet<String>());',
+              '            if (favNames == null || favNames.isEmpty()) {',
+              '                Toast.makeText(HomeActivity.this, "暂无收藏", Toast.LENGTH_SHORT).show();',
+              '                return;',
+              '            }',
+              '            // channelIndex = -1 是“只选组、不切台”的浏览信号(已有参数, 不新增 extra 键);',
+              '            // 播放器侧 initLiveState() 认 -1: 只加载收藏组数据、展开左面板, 不播放。',
+              '            android.os.Bundle favBundle = new android.os.Bundle();',
+              '            favBundle.putInt("groupIndex", 0);',
+              '            favBundle.putInt("channelIndex", -1);',
+              '            jumpActivity(LivePlayActivity.class, favBundle);',
+              '            return;',
+              '        }',
+          ])
+          t = t.replace(old, new, 1)
+          write(p, t)
+          print("HomeActivity: switchNav(3) -> fav group browse (v1.0.36)")
+          # F2a: LivePlayActivity.initLiveState() 旧入口分支 —— “收藏”组的 -1 浏览信号放行。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/LivePlayActivity.java")
+          t = read(p)
+          old = "\n".join([
+              '            } else {',
+              '                // 旧入口（无名字）：只校验下标范围；越界则按上次播放恢复（结果再做一次越界校验）',
+          ])
+          assert t.count(old) == 1, "initLiveState() old-entry anchor not found"
+          new = "\n".join([
+              '            } else if (lastLiveChannelIndex == -1 && lastChannelGroupIndex >= 0 && lastChannelGroupIndex < liveChannelGroupList.size()',
+              '                    && liveChannelGroupList.get(lastChannelGroupIndex) != null',
+              '                    && "收藏".equals(liveChannelGroupList.get(lastChannelGroupIndex).getGroupName())) {',
+              '                // HMTV v1.0.36: 浏览模式(首页侧栏“收藏”带 channelIndex=-1 进来)——只选组、不切台。',
+              '                // -1 是已有 groupIndex/channelIndex 参数的合法取值, 不是新增 extra 键;',
+              '                // 组名按名校验: 只有该下标确实是 injectFavGroup() 插入的“收藏”组才保留 -1',
+              '                // (收藏为空或改名导致收藏组不存在时, 下标 0 是真实分组, 必须回退上次播放)。',
+              '            } else {',
+              '                // 旧入口（无名字）：只校验下标范围；越界则按上次播放恢复（结果再做一次越界校验）',
+          ])
+          t = t.replace(old, new, 1)
+          write(p, t)
+          print("LivePlayActivity: initLiveState() fav browse passthrough (v1.0.36)")
+          # F2b: LivePlayActivity.initLiveState() 终点检查 —— “收藏”组的 -1 不触发退出。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/LivePlayActivity.java")
+          t = read(p)
+          old = "\n".join([
+              '        com.github.tvbox.osc.bean.LiveChannelGroup homeLastGroup = liveChannelGroupList.get(lastChannelGroupIndex);',
+              '        if (homeLastGroup == null || homeLastGroup.getLiveChannels() == null || lastLiveChannelIndex < 0 || lastLiveChannelIndex >= homeLastGroup.getLiveChannels().size()) {',
+          ])
+          assert t.count(old) == 1, "initLiveState() final check anchor not found"
+          new = "\n".join([
+              '        com.github.tvbox.osc.bean.LiveChannelGroup homeLastGroup = liveChannelGroupList.get(lastChannelGroupIndex);',
+              '        // HMTV v1.0.36: 浏览模式(channelIndex == -1 且该组是“收藏”组)是合法的——',
+              '        // selectChannelGroup(group, false, -1) 只加载分组数据、不切台; -1 在此放行,',
+              '        // 不触发“暂无可播放频道”退出。其余情况仍按原有规则校验频道下标。',
+              '        boolean homeBrowseFav = lastLiveChannelIndex == -1 && homeLastGroup != null && "收藏".equals(homeLastGroup.getGroupName());',
+              '        if (homeLastGroup == null || homeLastGroup.getLiveChannels() == null || (!homeBrowseFav && (lastLiveChannelIndex < 0 || lastLiveChannelIndex >= homeLastGroup.getLiveChannels().size()))) {',
+          ])
+          t = t.replace(old, new, 1)
+          write(p, t)
+          print("LivePlayActivity: initLiveState() final check allows fav browse (v1.0.36)")
+          # F2c: LivePlayActivity.initLiveState() 结尾 —— 浏览模式展开左面板。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/LivePlayActivity.java")
+          t = read(p)
+          old = "\n".join([
+              '        liveChannelGroupAdapter.setNewData(liveChannelGroupList);',
+              '        selectChannelGroup(lastChannelGroupIndex, false, lastLiveChannelIndex);',
+              '    }',
+          ])
+          assert t.count(old) == 1, "initLiveState() tail anchor not found"
+          new = "\n".join([
+              '        liveChannelGroupAdapter.setNewData(liveChannelGroupList);',
+              '        selectChannelGroup(lastChannelGroupIndex, false, lastLiveChannelIndex);',
+              '        // HMTV v1.0.36: 浏览模式(channelIndex == -1)——上面只加载了收藏组数据、没切台;',
+              '        // 把“当前分组”指向收藏组后走既有路径展开左面板, 让用户直接看到收藏列表。',
+              '        // 不直接 setVisibility(VISIBLE): showChannelList() 负责滚动定位、焦点、250ms',
+              '        // 滑入动画和 6 秒自动隐藏(与正常打开频道列表一致; 方向键/滚动会重新计时)。',
+              '        // currentLiveChannelIndex 置 0 只为让面板聚焦到收藏第 1 条(可上下导航、点按播',
+              '        // 放); 此时并未播放任何频道, 选台后 playChannel() 会重写这两个值。',
+              '        if (lastLiveChannelIndex == -1 && lastChannelGroupIndex >= 0 && lastChannelGroupIndex < liveChannelGroupList.size()',
+              '                && liveChannelGroupList.get(lastChannelGroupIndex) != null',
+              '                && "收藏".equals(liveChannelGroupList.get(lastChannelGroupIndex).getGroupName())) {',
+              '            currentChannelGroupIndex = lastChannelGroupIndex;',
+              '            currentLiveChannelIndex = 0;',
+              '            showChannelList();',
+              '        }',
+              '    }',
+          ])
+          t = t.replace(old, new, 1)
+          write(p, t)
+          print("LivePlayActivity: initLiveState() fav browse shows panel (v1.0.36)")
+          print("v1.0.36 patch OK")
           PY
           grep -n "app_name\|app_source" app/src/main/res/values/strings.xml | head -3
           grep -n "app_name" app/src/main/res/values-zh/strings.xml
