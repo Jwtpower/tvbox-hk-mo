@@ -507,3 +507,28 @@ P1：⑤ joinFlight 分支加 !force 判断（ChatGPT P1-1）；⑥ finishLiveLo
 残留风险：若闪退是 native 崩溃（.so 层）或发生在 Application.onCreate 之前（super.onCreate），Java 处理器抓不到；若 App 在安装后首次启动前就被系统杀掉，也无记录。1.0.26 仍闪退时，用户可直接发 `/sdcard/Android/data/com.jwtpower.hkbox/files/HMTV-crash.txt`（或 Download/tvbox_crash/ 下的旧日志）。
 
 待办：主代理复核 → 提交（build-apk.yml + 本方案文档两笔）→ 手动触发构建 #26 → 验包交付（arm64/armv7 文件形式）。1.0.26 是诊断版，拿到堆栈修掉真因后再发修复版；诊断代码是否保留到后续版本，等主代理定。
+
+### v1.0.27 修复版（2026-12-05，用户截图/录屏实证的 4 个 bug）
+
+背景：1.0.25 从 1.0.24 覆盖安装后启动闪退（卸载重装后能用），根因是 1.0.24 的旧数据、不是服务器或请求路径（cfg 配置与带戳台单已验正常，用户明确“根本不是 APP 请求拒绝的问题”）。1.0.26 诊断版已交付，诊断代码在包里（dex 有 HMTV-crash.txt 串），但用户按“点刷新源→退出→重开→按返回回首页”走完，崩溃弹框一次都没跳出来。结论：刷新源退出不是 Java 未捕获异常（否则诊断会抓到并弹框），而是重启路径本身的问题——本版修重启，不再猜异常。1.0.26 的诊断代码（HmtvCrashDiag + 下次启动弹框）保留不动。
+
+改动（只修这 4 个，不加新功能，不动台单/配置）：
+
+- **P0 手动刷新源点后退出（HomeActivity.java）**：旧代码是红色 Button onClick 用 `FLAG_ACTIVITY_CLEAR_TASK | FLAG_ACTIVITY_NEW_TASK` 重启 HomeActivity、useCache=false——清任务就是退到桌面的原因。改成原地重拉，不重启：新增字段 `homeManualRefresh`（boolean）、`homeRefreshLastTapMs`（long，1 秒防连点）；onClick 里先判 1 秒间隔，再 `homeManualRefresh = true; useCacheConfig = false; dataInitOk = false;`（`jarInitOk` 保持原样，不重下 spider），调既有 `initData()`，全程 try/catch(Throwable)，失败时复位标志并 Toast“刷新失败，请稍后重试”。`initData()` 里 `dataInitOk=false` 走既有 `loadConfig(useCacheConfig=false)` 强制重拉；回调置 `dataInitOk=true` 后重进 `initData()`，`dataInitOk && jarInitOk` 分支先发 RefreshEvent（网格与来源/同步时间随之更新），再进新增的 `if (homeManualRefresh)` 分支：复位标志、`useCacheConfig = true`、按 `ApiConfig.getConfigLoadOk()` Toast“已刷新”或“刷新失败，请稍后重试”，`return`——不走 `jumpActivity(LivePlayActivity)`，留在首页。调用链：按钮点击 → `initData()` → `ApiConfig.get().loadConfig(false, …)`（HomeActivity:712）→ 回调 `dataInitOk=true` → `initData()` → RefreshEvent + 手动刷新分支 → Toast 留首页。CLEAR_TASK 在刷新按钮里已清零（全文件剩 2 处是其它合法用途）。
+- **P1 分组标题压住第一行台（UserFragment.java）**：标题是代码创建的 TextView（tag home_group_title_view），`setupHomeChannelGrid` 里用 LinearLayout.LayoutParams 插在 tvHotListForGrid 之前；初次加载香港组正常，切组后 GONE→VISIBLE 时父布局没重算、网格没被顶下去。修法：创建时 `tp.bottomMargin = homeDp(8)`；`updateHomeGroupTitleView` 里 setVisibility(VISIBLE) 后立即 `homeTitleParent.requestLayout()` 一次、再 post 到下一帧补一次（try/catch 包住）。不只改字号。
+- **P1 转屏后竖屏布局坏掉（LivePlayActivity.java）**：直播页 sensor 方向、configChanges 自己处理，但没有 `onConfigurationChanged`，转屏后视频 surface 与列表仍是旧方向尺寸（竖屏变小窗、列表变细缝，转回去斜着转半天）。修法：在 onResume 之后新增 `onConfigurationChanged(Configuration)`：`super` 后 try/catch(Throwable) 包住——`mVideoView` 的 LayoutParams 改 MATCH_PARENT/MATCH_PARENT + requestLayout，`findViewById(android.R.id.content)` requestLayout，再 `mHandler.postDelayed(mUpdateLayout, 255)` 复用已有的 SurfaceView 重算。只加回调，不动播放器内核。
+- **P1 直播列表台名截断（activity_live_play.xml / item_live_channel.xml，纯布局）**：频道网格宽 `@dimen/vs_340` → `@dimen/vs_480`；item 里序号宽 60mm→40mm、序号字 24mm→16mm、台名字 22mm→15mm。不新增 R.id。注意：`mm` 是 App 的虚拟单位，手机上实际能放几个字本地算不准，真机须用户验，不够再放宽/改小。
+
+验证（`~/workspace/patchtest27` 全新克隆 @ 4d41b03）：
+
+- 全链补丁测试通过，打印 `v1.0.27 patch OK` 及全部历史标记（v1.0.23 / v1.0.25 / v1.0.26）；YAML 解析通过；heredoc 抽取 3990 行、收尾 PY 在工作流 4045 行。
+- 锚点：v1.0.27 节全部 8 个 anchor 在 patchtest26 参考克隆上 count 1；补丁脚本 `py_compile` 通过。
+- 打好补丁的克隆上核对：`homeManualRefresh` 7 处、刷新 onClick 内 CLEAR_TASK 0 处、标题 bottomMargin 1 处、homeTitleParent 6 处、onConfigurationChanged 3 处、vs_480 1 处、40mm 1 处、15mm 1 处；HmtvCrashDiag.java 在、HomeActivity 的 `showHmtvCrashDiagIfAny()` 在；版本戳 20261205 与 cfg-only 镜像均在。
+- 括号平衡：正则计数器在 LivePlayActivity 上误报 +1（patchtest26 同样 +1，属计数器被注释里的 `//` 误导；CI 构建 #26 已编译通过，文件本身没问题）；改用状态机分词器重算后三文件 brace depth 全 0（上游 pristine / patchtest26 / patchtest27 均为 0，v1.0.27 新增代码净增 0）。两 XML well-formed。
+- 未验：整类 javac 编译（HomeActivity / UserFragment / LivePlayActivity 依赖太多，只能靠 CI）；真机行为全部须用户验。CI 编译仍是真检验。
+
+残留风险：标题重叠的机理是推断（GONE→VISIBLE 后父布局不重算），未在真机上证实，强制重算须手机确认；竖屏视频重算依赖标准布局流程 + 已有的 255ms SurfaceView  workaround，须手机确认；列表截断的放宽量是按虚拟单位估的，须手机确认最长 8 字台名是否完整显示；原地重拉复用启动 initData/loadConfig 流程，若已有加载在途可能重叠（1 秒防连点缓解）；1.0.26 诊断代码保留，后续版本去留待定。
+
+真机验收（用户按此验）：① 点手动刷新源：不退出、来源时间更新、网格刷新、Toast“已刷新”；② 切台湾组：标题“台湾 共 20 个频道”完整在网格上方、中间有空隙，再切香港/澳门/国内都不重叠，横竖屏切换后也不重叠；③ 横屏转竖屏：视频占满宽度、无大黑边小窗，列表可用，转回横屏不斜着卡；④ 直播列表：TVB Plus、TVB1、TVB亚洲武侠等全称可见，横竖屏都全。另跑 1.0.25 验收清单回归（E1/E3/E4、A2–A6、B2、C1/C2、R4/R5、C3/C4、竖屏 2 列、无 VPN）。
+
+待办：主代理复核 → 提交（build-apk.yml + 本方案文档两笔）→ 手动触发构建 #27 → 验包交付（arm64/armv7 文件形式）。
