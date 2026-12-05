@@ -410,3 +410,68 @@ P1：⑤ joinFlight 分支加 !force 判断（ChatGPT P1-1）；⑥ finishLiveLo
 - #23（运行 47330636428，head 9fb4c68）1 分 51 秒失败，失败步骤 "Build arm64 APK"，补丁步骤本身已通过。6 个 javac 错误全在 LivePlayActivity.java，同一原因：补丁里新代码写了 `com.github.tvbox.osc.App.getInstance()`，但 App 类实际在 `com.github.tvbox.osc.base` 包（LivePlayActivity 第 32 行已 import `com.github.tvbox.osc.base.App`，上游代码都用 `App.getInstance()`）。受影响的 6 处：loadProxyLives 两处 Toast（网络错/空频道）、按名拒播两处、第五轮最终下标校验两处。
 - 修复：工作流文件里 6 处全改成 `App.getInstance()`（与上游写法一致）；本地在全新上游克隆（patchtest23k @ 4d41b03，已清理）重跑全链打印 `v1.0.23 patch OK`，打好补丁的 LivePlayActivity 里错误类名 0 处。教训：全限定类名要先在上游源码里核对包名，不能凭印象写；本地检测只跑补丁脚本不编译，类名错要靠 CI 才能发现。
 - 修复后重新提交，触发构建 #24。
+
+## v1.0.25 第 6 轮（2026-12-05 10:28 用户拍板开工；验收清单 HMTV-v1.0.25-验收清单-2026-12-05.md，含新增 E 节）
+
+### 根因（2026-12-05 上午三项诊断 + 10:40/10:44 两项新发现，截图证实）
+
+1. **样稿对不上是范围漏了**：v1.0.23 五轮只做了网格+分组+加载器；样稿其余元素（侧栏“直播”、红色大 pill、分组计数与选中红框、正在播放条、分组标题、播放中角标）从没进过改动范围；四轮评审只审加载器、没审样稿还原度；助理也只验了静态包。
+2. **台单旧的真根因是 stored 主页配置没迁移**（取代 10:31–10:32 的“磁盘缓存/ fallback”猜测）：用户 10:44 配置地址管理截图——3 条地址，排第一且标 ★主页 的是 jsDelivr 的 tvbox-config.json（旧版）；另两条 workers.dev 与 cfg。App 启动加载的就是这条 stored 主页配置，所以台单一直是旧的，与网络无关。v1.0.19/v1.0.20 改 BUILTIN_CONFIGS 只对新装机有效（只补缺不改已有项）；v1.0.15 的 migrateFromLegacy 只迁移名叫“默认配置”的条目——★ 条目叫别的名字，从不迁移。“cfg 不通所以 fallback”的猜测作废。立即解法（不用等新版）：在该页点第三条 cfg 后面的“主页源”，再回首页，台单应更新为最新版（凤凰回香港）；若不立即更新，杀掉重开 App。
+3. **手动刷新源在触屏上点不了**（用户 10:40 报告）：mGridViewSource 是 TvRecyclerView + OnItemListener，电视遥控导向，触屏点按不触发 onItemClick。且即使能点，重拉的也是当前主页配置——主页配置还是 jsDelivr 时照样拉回旧台单，所以该项不能替代第 2 项。
+4. **高亮不动是 tab 实现问题**：选中只改文字颜色（白粗 vs 70%白，肉眼难辨）；显眼的亮底+白框是 shape_user_home 的 focused 态，代码从没调 setSelected；每次刷新网格都 removeAllViews 重建 tab，焦点丢回第一个（香港）。
+5. **台单无版本校验**：旧台单能静默覆盖新台单（镜像 fallback、磁盘缓存都走这条路），没有任何新旧判断。
+
+### 改动（工作流文件第 2691–3387 行，697 行，v1.0.25 节；m3u 首行已加戳；Worker 已重部署；样稿已更新）
+
+0. **strings（A1）**：`nav_home`：values-zh `主页`→`直播`，values `Home`→`Live`。只 tvNavHome 用该串，无 Java 引用。
+1. **ConfigManager.migrateLegacyHomeConfig()（D/E1，新增方法，插在 migrateFromLegacy 尾部之后）**：loadConfig 入口先调 `migrateFromLegacy()` 再调它（ApiConfig.loadConfig，单/多配置分支之前，两条路都覆盖）。逻辑：按 `home_config_id` 找 ★ 条目（无 ★ 时取第一条启用配置）；若是已知旧地址（jsDelivr 的 tvbox-config.json，精确匹配 + `cdn.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo` 前缀规则；workers.dev 的 tvbox-config.json）则改写成 `https://cfg.jpower.cc.cd/tvbox-config.json` 并 `saveConfigs`（自动同步 Hawk API_URL；★ 标记同一条目 id 不动）；其它与新地址重复的条目一并去掉（E2）。**不碰名叫“默认配置”的条目**：那是自动播种的，v1.0.15 把它钉在 baked 地址（workers.dev）；动它会和 v1.0.15 每次 loadConfig 的回写打架（来回翻转）。新装机只有“默认配置”一条，不受影响。
+2. **ApiConfig 版本戳（B1/B2）**：`output/hk-mo-tw.m3u` 首行改为 `#EXTM3U version="20261205"`（仍以 #EXTM3U 开头，TxtSubscribe.parse 照常解析；201 行，100 条 EXTINF）。新增 `LIVE_PLAYLIST_VERSION_KEY = "live_playlist_version"`（Hawk 键）+ `parsePlaylistVersion`（读首行 `version="..."`，无戳返回 ""，用字符码 34 避开引号转义）+ `isPlaylistVersionAcceptable`（没存过版本时全接受；存过后无戳/更低拒绝，同版/更新接受；YYYYMMDD 字典序比较）。两处设防：`finishLiveLoad` 解析通过后、提交前加版本门（valid=false → FAILED，旧台单保留，首页显示 v1.0.23 已有文案“频道更新失败，当前显示上次加载的频道。点击重试。”）；提交成功时记住版本戳（只记非空）。`fetchRawPlaylist` 写缓存前同样设防（抛错不写缓存）。首次装机无戳也接受，版本一旦存下就锁定。
+3. **CONFIG_MIRRORS 去 jsDelivr（B4）**：删 v1.0.17 写下的 jsDelivr 条目及配套注释行；只剩 cfg / fastly / gcore。`LIVES_PREFIX` 不动（它是 fetchRawConfig 替换旧前缀的匹配 pattern，不是镜像入口）；base 段旧 mirrors 块已被 v1.0.17 整体替换，不另动。工作流顶部注释与 release body 里的 jsDelivr 字样同步去掉。
+4. **HomeActivity.switchNav（A7）**：两处 `mGridView.setVisibility(View.VISIBLE)`（上游 470/477 行，switchNav 0/1 分支）全改 GONE（“首页”pill 就是 mGridViewCategory 这一行；光改 XML 会被运行时覆盖）。
+5. **HomeActivity 手动刷新源改成真正触摸按钮（E/E3，同时是 A2 的红色大 pill）**：删 v1.0.21 的 `setOnItemListener` 整段（20 行锚点），换成 `Button + setOnClickListener`，点后走同一逻辑（重启首页、useCache=false 重拉当前主页配置 + 台单）。按钮复用 mGridViewSource 的 LayoutParams（ConstraintLayout 约束一并复制，落在原来 pill 的同一位置）；原 TvRecyclerView 设 GONE，adapter 保留。样式：color_theme 红底、24dp 圆角、白字粗体 18sp。`initView()` 每实例只跑一次，无重复添加风险。
+6. **fragment_user.xml（A7）**：`tvUserHome` 开标签后插 `android:visibility="gone"`（父容器 GONE 后，onFragmentResume 对子项的重显示也不再生效）。
+7. **UserFragment（A3–A6，B3，C1–C2）**：
+   - 新增字段：`homeTabSignature`（分组签名）、`homeNowGroupName` / `homeNowChannelName`、`homeNowPlayingView` / `homeGroupTitleView` / `homeSourceView`。
+   - `setupHomeChannelGrid` 末尾建三行新视图（tag 去重，复用既有容器）：正在播放条（tab 行之前，点后继续播）、分组标题行（网格之前）、台单来源行（末尾，12sp）。
+   - `buildHomeGroupTabs`：tab 文字加计数（`name + " " + count`，取该组实际台数：香港 18、澳门 3、台湾 20、国内 31）；签名（名称/顺序/台数）不变且行非空时不重建（C2）；不再设 `shape_user_home` 背景（高亮处直接指定）。
+   - `updateHomeTabHighlight`：背景直接指定，不依赖 focus。选中：`color_theme_40` 亮底 + 白框 2dp + 白字粗体；非选中：`color_3D3D3D_50` 暗底 + 70% 白字；圆角 homeDp(20)。
+   - 网格 adapter convert：正在播的台文字加 `▶ ` 前缀 + 红底红框（`color_theme_40` + `color_theme` 描边）；非播放恢复 `shape_setting_model_focus`；两分支每次绑定都重置（防回收串台）。▶ + 空格约 22dp，最长台名 118dp + 22dp = 140dp < 320dp 屏格子内容宽 148dp，不截断。
+   - `updateHomeChannelGridUI` 接线：先 `resolveHomeNowPlaying()`（setNewData 之前，adapter 才能看到）+ `updateHomeSourceView()`；空分组时隐藏正在播放条与标题行；有内容时更新两者再 setNewData + 高亮。
+   - 新增方法：`resolveHomeNowPlaying()`（读 `HawkUtils.getLastLiveChannel()` / `getLastLiveChannelGroup()`，先分组+台名精确匹配，再按台名全局找一次——上次播放可能来自收藏组）；`updateHomeSourceView()`（读 v1.0.17 已存的 Hawk CONFIG_SYNC_SOURCE/TIME，显示“台单来源：<源> · MM-dd HH:mm”，未同步过显示“台单来源：本地缓存（未同步）”）；`updateHomeNowPlayingView()` / `updateHomeGroupTitleView(selected)`（“<分组> 共 N 个频道”）；`playHomeNowChannel()`（与点网格相同的 bundle + 500ms 防连点，走同一校验门）。
+8. **样稿 artifact（hmtv-shou-ye-yang-gao）已更新**：分组数据换成真实台单——香港 18、澳门 3、台湾 20、国内 31，总计 72 台（原 14/6/13/27，共 60 台）；“中国”分组改名“国内”（设置页说明同步）；频道名单按真实台单逐项替换；计数（分组卡、网格标题、设置页总数）均由 GROUPS 数据自动算出；样式、布局、交互未动。编辑器脚本核对通过。
+
+### Worker 重部署与验证（2026-12-05 02:43 UTC）
+
+- PUT `workers/scripts/tvbox-hkmo-live`（account aa5fb03a08f3491794b98630dee805a5）成功，`modified_on: 2026-12-05T02:43:12Z`（更新原 Worker，非新建；首次尝试因 `code` 须为 async 箭头函数报错后修正重推）。
+- curl 直验 `https://cfg.jpower.cc.cd/hk-mo-tw.m3u`：首行 `#EXTM3U version="20261205"`；201 行，100 条 EXTINF；香港 18、澳门 3、台湾 20、国内 31；凤凰两台在香港组；香港无 RTHK TV 31/VIUTV/VIUTV1；与本地 `output/hk-mo-tw.m3u` diff 一致。`tvbox-config.json` 的 lives 仍是 `https://cfg.jpower.cc.cd/hk-mo-tw.m3u`。
+
+### 本地检测（2026-12-05，第 6 轮）
+
+- **heredoc Python 语法**：整段 heredoc（3332 行）`compile()` 通过；含 `print("v1.0.25 patch OK")` 恰 1 处，v1.0.23 print 仍在；YAML 解析通过。
+- **锚点核对（18 个 anchor，全过）**：逐个从补丁 AST 抽出并验源头——上游原文（ConfigManager 尾部 ×1、loadConfig 调入点 ×1、switchNav ×2）、v1.0.21 写入文本（手动刷新 listener，20 行，在 new_block 里恰 1 处）、v1.0.17 写入文本（fetchRawPlaylist 5 行，在 helper 里恰 1 处）、v1.0.23 写入文本（requestLiveList、finishLiveLoad 两处、buildHomeGroupTabs、updateHomeTabHighlight、setup 接线、setNewData、selectHomeGroup 等，均在对应方法列表里连续出现且恰 1 处）。发现并修了一个真问题：3d（fetchRawPlaylist）锚点初版用了 38 格缩进——那是工作流文件里的三引号原文，目标文件经 YAML 去 10 格后是 28 格；已改成 28 格并重验（raw 序列对上 helper 第 635 行起）。
+- **Java 实测（javac 17，`~/workspace/tvbox-hk-mo/build/verify-v1025/`，上游 ConfigManager + v1.0.15 改动 + v1.0.25 方法按工作流原文拼装，Hawk/App/R 用 stub，ConfigBean/HawkConfig 用上游原文）**：
+  - 迁移测试 15/15 通过：C1 用户手机原样（3 条、★ jsDelivr）→ ★ 改成 cfg、★ 标记不动、重复 cfg 条目去掉（3→2）、workers.dev 条目保留、API_URL 同步成 cfg、生效主页为 cfg；C2 新装机（空列表，baked 为 workers.dev）→ 自动播种条目保持 workers.dev、重复 loadConfig 无翻转；C3 ★ 为 workers.dev → 迁到 cfg；C4 ★ 已是 cfg → 不动；C5 无 ★ 标记 → 首条启用配置迁移；C6 ★ 名叫“默认配置”且为 jsDelivr → v1.0.15 先改成 baked、迁移跳过、重复 load 无翻转。
+  - 版本戳测试 11/11 通过：解析带戳/无戳/null；没存版本时无戳/带戳都接受；存下 20261205 后同版/更新接受、更低/无戳/null 拒绝。
+- **全链补丁测试**：初版时因 runtime 执行限制没跑成（替代验证是锚点核对 + Java 实测）；主代理随后在全新克隆 patchtest25a @ 4d41b03 上跑通（打印 `v1.0.25 patch OK`）；修订轮协调员在全新克隆 patchtest25b @ 4d41b03 上重跑，同样打印 `v1.0.25 patch OK`（含新步骤 shape_user_home / item_source_tag）。CI 编译仍是真检验。
+- **已知局限（v1.0.25r 已修）**：v1.0.25 初版首次装机/升级后第一次拉取无戳也接受（Hawk 里没存过版本）；修订后 HMTV 地址哪怕新装机也须带合法戳（>= 20261205），无戳/过期/非法一律拒收；非 HMTV 地址（用户自加第三方源）不校验。旧磁盘配置缓存按新地址查，自然失效，不会把旧配置读回来。
+
+### 待办（发版前）
+
+- 全链已跑通（patchtest25b）；按 v1.0.23 做法提交（build-apk.yml + 本方案文档两笔）并触发构建；CI 编译是真检验（前一轮 build #23 的 App 包名教训：全限定类名须先在上游核对——本轮新增的全限定类名：`com.github.tvbox.osc.util.HawkUtils`（HawkUtils:230/238 有方法）、`com.github.tvbox.osc.util.HawkConfig`（CONFIG_SYNC_SOURCE/TIME 由 v1.0.17 步骤加入）、`com.orhanobut.hawk.Hawk`（ApiConfig:40 已 import）、`androidx.constraintlayout.widget.ConstraintLayout`（activity_home.xml 根布局）、`com.github.tvbox.osc.api.ApiConfig`（v1.0.23 已有用法），均已核对）。
+- 评审（D3）：简报含样稿 + 本清单 + live 数据 + 上游资源，含“按用户流程对样稿走一遍”纸面模拟步；ChatGPT 中档推理。注意：本轮按用户 2026-12-04 19:54 的口径，v1.0.23 终版曾豁免外发验证；v1.0.25 是否外发，等主代理定。
+- 真机验收（清单 A–E）：重点 E1（老用户升级后首次启动，★ 自动迁到 cfg，台单变最新，凤凰回香港）、E3（触屏点手动刷新源有反应）、E4（点“主页源”切换后台单随之更新）、A2–A6（红 pill、计数、高亮、正在播放条、标题行、▶ 标记）、B2（旧台单拒绝覆盖有提示）、B5（cfg 通时点一次即更新）、C1/C2（点分组换内容 + 高亮跟随，刷新/重进不回落）、C3/C4（回归）。
+
+### 修订 v1.0.25r（2026-12-05，Gemini + ChatGPT 评审后）
+
+评审结论：Gemini 6 项反对（5 属实、1 想错：签名已含台数）；ChatGPT“暂不发布”（P0 新装机版本校验 + P1 分组持久化/正在播放条/刷新重拉 + 格式校验）。主代理逐项核对源码，合并修订六项：
+
+- **R1 版本校验**：加 `MIN_SUPPORTED_VERSION = "20261205"`；只对 HMTV 地址强制（cfg、cdn/fastly/gcore.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo、workers.dev），非 HMTV 地址不校验（保 E4）；HMTV 台单须 8 位数字合法日期且 >= MIN 且 >= stored；数字按 long 比；`isPlaylistVersionAcceptable` 改传 liveUrl，finishLiveLoad（url）与 fetchRawPlaylist（liveUrl）两处都改；只记 HMTV 地址的合法戳。
+- **R2 分组持久化**：selectHomeGroup 时分组名存 Hawk（`HOME_SELECTED_GROUP_KEY`，不存序号）；updateHomeChannelGridUI 里 `restoreHomeSelectedGroup()`（分组非空时执行一次；保存的分组不在台单里时保持默认香港）。
+- **R3 镜像**：fastly + gcore 移出 CONFIG_MIRRORS（只剩 cfg）；isLegacyHomeConfigUrl 放宽到 fastly/gcore 前缀规则；工作流顶部注释与 release body 同步改成 cfg-only。
+- **R4 高亮**：shape_user_home.xml 最前面加 state_selected 项（亮底 color_theme_40 + 白色 2mm 边框），state_focused 保留；updateHomeTabHighlight 改 setSelected + 改文字；buildHomeGroupTabs 恢复 `tab.setBackgroundResource(R.drawable.shape_user_home)`。
+- **R5 角标**：item_source_tag.xml 根改 FrameLayout（原 TextView id 不变，宽 wrap_content、高 @dimen/vs_40 与原来一致），新增 playing_badge（tag 找，不新增 R.id，平时 GONE）；adapter 播放时显示红底 pill“播放中”，去掉 ▶ 前缀，红底红框保留。
+- **R6 正在播放条**：resolveHomeNowPlaying 末尾显式清空（两处都没找到时），让条隐藏。
+
+验证（修订轮，`~/workspace/tvbox-hk-mo/build/verify-v1025r/`）：全链 patchtest25b @ 4d41b03 打印 `v1.0.25 patch OK`（新步骤 shape_user_home / item_source_tag 均在）；括号原始计数 delta 全 0（LivePlayActivity +1 是上游原有）；两 XML well-formed；Java 实测 38/38（R1 版本 21 项、R2 分组 7 项、R3 迁移 10 项，方法均从打好补丁的克隆逐字抽取、stub Hawk/bean）。
+
+已知残留：ApiConfig.java 第 162 行有条 v1.0.16 时期的旧注释（“then jsDelivr / fastly / gcore / raw as fallbacks”），与现状不符，是纯注释问题，本轮未动，留主代理定。真机验收重点不变（清单 A–E），另加：R1 新装机拒旧台单、R2 选台湾后重启仍是台湾、R4 遥控焦点可见、R5 角标样式、R3 cfg 断时不 fallback 到旧台单。
