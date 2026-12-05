@@ -735,3 +735,36 @@ P1：⑤ joinFlight 分支加 !force 判断（ChatGPT P1-1）；⑥ finishLiveLo
 验证（执行者，2026-12-05 全新上游克隆 patchtest31 @ 4d41b03，全链通过，exit 0）：YAML 解析通过；抽 heredoc（去 10 格缩进，5595 行）py_compile 通过；全链打印全部 13 个 patch OK（v1.0.17、v1.0.17b、v1.0.21、v1.0.22、v1.0.23、v1.0.25、v1.0.26、v1.0.27、v1.0.28、v1.0.29、v1.0.29-settings、v1.0.30、v1.0.31），全部 assert（锚点 count==1）通过；v1.0.31 标记逐项核对全在——B1/B2/B3/B4/B5/B6/B7/B8 各 1 处；括号平衡（状态机分词器，跳过注释与字符串/字符字面量）ApiConfig/ConfigManager/UserFragment/HomeActivity/SettingActivity 五文件 depth 全 0；旋转修复代码检查：3 处 `setColumnCount(homeGroupGridColumns())` 调用点——B3 与 B4 前均有 `removeAllViews()`，新建 GridLayout 分支无子项，均不可能在非空 GridLayout 上以更小列数调用；此前改过的三处 XML（activity_home、item_source_tag、shape_user_home）well-formed；v1.0.31 未动 XML。**版式与旋转/刷新实效未在真机验证（只能由用户真机验）。CI 编译仍是真检验。**
 
 待办：主代理复核 → 提交（build-apk.yml + 本方案文档两笔）→ 手动触发构建 #31 → 验包交付（arm64/armv7 文件形式）→ 用户按上真机验收。
+
+## v1.0.32 硬编码兜底（2026-12-05，1.0.31 的 B1 真机未生效；只修配置地址一事，不动版式/台单/播放）
+
+### 用户定
+
+1.0.31 已装（设置页版本 HMTV 1.0.31），但“源地址为空”仍在，设置页频道总数仍 0 台、上次同步仍 15:01。用户追问“你能不能像个高级软件工程师一样啊”。1.0.32 不再绕：默认地址改写成 Java 字面量常量，彻底去掉对 Resources/Hawk/ConfigManager/生命周期的依赖。
+
+### 定位（代码可证，为什么 B1 没生效）
+
+- B1 的兜底是 `try { apiUrl = HomeActivity.getRes().getString(R.string.app_source); } catch (Throwable ignored) {}`。`HomeActivity.getRes()` 返回静态字段 `res`，而 `res` 只在 `HomeActivity.init()` 里赋值（`res = getResources();`）。配置加载若早于 `init()`，`getRes()` 为 null，`getString` 抛 NullPointerException，被 try/catch 吞掉，`apiUrl` 仍是 Hawk 里读到的 `""`，`loadConfig` 照旧报“源地址为空”。兜底本身依赖了它要兜底的那个初始化时序，所以不可靠。
+- 旁证：用户 1.0.31 设置页截图——版本 1.0.31 已装，配置源 host 仍显示 cfg.jpower.cc.cd（那是 CONFIG_MIRRORS 的展示值，与实际加载地址无关）、同步时间仍 15:01（自 15:01 起配置再没成功加载过）、频道总数 0 台。B1 的代码在包里（dex 有 B7/B8 字串），但 `resolveApiUrl` 的兜底分支在真机时序下没起作用。
+
+### 改动（工作流文件 v1.0.32 节，7 处；不加新 R.id、不动 XML、不加新 Activity）
+
+- **C1 ApiConfig：字面量常量 + resolveApiUrl 永不返回空。** 新增 `private static final String HMTV_DEFAULT_API_URL = "https://cfg.jpower.cc.cd/tvbox-config.json";`。`resolveApiUrl` 的 Hawk 默认值改用该常量（不再调 `HomeActivity.getRes().getString(...)`）；解析完若仍为空，直接 `apiUrl = HMTV_DEFAULT_API_URL`（纯赋值，无 try/catch、无 getRes、无 getString）。`resolveApiUrl` 自此不可能返回空串。
+- **C2 ApiConfig.loadConfig：纵深兜底。** `final String apiUrl` 改 `String apiUrl`；删掉 `if (apiUrl.isEmpty()) { callback.error("源地址为空"); return; }`，改成空地址时 `apiUrl = HMTV_DEFAULT_API_URL`。该错误经此不可达。并在解析后调 `writeConfigDiag(apiUrl, "loadConfig-start")`。
+- **C3 ApiConfig.fetchConfig onSuccess：新配置解析失败时退回磁盘缓存。** `catch (Throwable)` 里先试 `cache.exists()` → `parseJson(apiUrl, cache)` 成功则 `callback.success()`（保住旧台单），否则记 `parse-failed` 再报“解析配置失败”。
+- **C4 诊断（只写地址与结果，不写令牌/凭证）。** 新增 `writeConfigDiag(resolvedUrl, outcome)`：一行写进 files 目录 `HMTV-config-diag.txt`（追加）并打 Log，内容为时间、解析出的地址（空则 EMPTY）、Hawk API_URL 原值（缺失 MISSING / 空 EMPTY / 原值）、首条启用配置情况、加载结果。调用点 6 处：loadConfig-start、success、parse-failed-cache-ok、parse-failed、fetch-failed-cache-ok、fetch-failed。诊断全程 try/catch，绝不能打断加载。
+- **未改项：** B2（syncLegacyApiUrl 不写空）保留；B3/B4 转屏、 B5 刷新保台单、B6/B7/B8 设置页配置源可点全部保留；`fetchConfig` onError 原有的“拉取失败后试缓存”不动（只加诊断）；台单、配置、Worker、版本戳、CLEAR_TASK 全不动。
+
+### 残留风险
+
+① 硬编码字面量与 R.string.app_source、CONFIG_MIRRORS 三处同值（cfg.jpower.cc.cd/tvbox-config.json），换地址时要三处同改；② 刷新与“修好”只能由用户真机证明，dex/代码检查证明不了——本次验包新增一项：dex 里必须含字面量地址串 `https://cfg.jpower.cc.cd/tvbox-config.json`，这是兜底进包的直接证据（1.0.31 的验包只查了其它字串，没查 B1 是否生效）；③ 若用户手机连 cfg.jpower.cc.cd 本身不通，配置仍拉不到，但此时磁盘缓存兜底会保住旧台单，诊断文件会写明 fetch-failed。
+
+### 真机验收（用户按此验）
+
+①打开 App → 频道回来（72 台，分组 + 正在播放 + 网格都在；设置页频道总数不再是 0 台，同步时间更新到今天）；②点“手动刷新源”→ 约 1.5 秒后“已刷新”，频道都在；③横竖屏来回转 → 不闪退；④设置页点“配置源”行 → 弹出地址对话框，当前地址已填好，可改可保存；⑤进直播再返回，首页仍在。
+
+### 验证（执行者，2026-12-05 全新上游克隆 patchtest32 @ 4d41b03，全链通过，exit 0）
+
+YAML 解析通过；抽 heredoc（去 10 格缩进，5818 行）py_compile 通过；全链打印全部 14 个 patch OK（v1.0.17、v1.0.17b、v1.0.21、v1.0.22、v1.0.23、v1.0.25、v1.0.26、v1.0.27、v1.0.28、v1.0.29、v1.0.29-settings、v1.0.30、v1.0.31、v1.0.32），全部 assert（锚点 count==1）通过；v1.0.32 标记逐项核对全在——HMTV_DEFAULT_API_URL 常量 1 处、Hawk 默认值 1 处、兜底赋值 2 处（resolveApiUrl + loadConfig）、resolveApiUrl 内 getRes() 0 处、`callback.error("源地址为空")` 0 处、writeConfigDiag 定义 1 处、调用 6 处、HMTV-config-diag.txt 2 处、字面量地址串在 ApiConfig 源码 2 处（常量 + CONFIG_MIRRORS）；括号平衡（状态机分词器，跳过注释与字符串/字符字面量）ApiConfig/ConfigManager/UserFragment/HomeActivity/SettingActivity 五文件 depth 全 0；此前改过的三处 XML（activity_home、item_source_tag、shape_user_home）well-formed；v1.0.32 未动 XML；1.0.30 的 reloadHomeLiveListForManualRefresh 与 1.0.31 的 B3/B4（UserFragment removeAllViews）标记仍在。**刷新/转屏实效未在真机验证（只能由用户真机验）。CI 编译仍是真检验。**
+
+待办：主代理复核 → 提交（build-apk.yml + 本方案文档两笔）→ 手动触发构建 #32 → 验包交付（arm64/armv7 文件形式）→ 用户按上真机验收。
