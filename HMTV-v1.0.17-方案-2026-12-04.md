@@ -648,3 +648,51 @@ P1：⑤ joinFlight 分支加 !force 判断（ChatGPT P1-1）；⑥ finishLiveLo
 真机验收（用户按此验）：点刷新看 pill 是内容宽、右侧有“本地缓存 · 上次同步 HH:MM”；切组看 4 张两行卡片、选中红框；看正在播放条在分组下方、带框红点；看网格标题两段（组名大字 + 灰色“共 N 个频道”）；看网格列数与顺序（香港 HOY TV 起、台湾 TVBS-Asia 起、国内 CCTV-1 起；横屏内容宽约 630dp 时 5 列是保全称的上限）；看侧栏图标+文字横排；看底部提示行；确认无 VOD/豆瓣/搜索/历史入口（侧栏只有直播/收藏/设置可见）；另跑 1.0.25 验收清单回归。
 
 待办：主代理复核 → 提交（build-apk.yml + 本方案文档两笔）→ 手动触发构建 #29 → 验包交付（arm64/armv7 文件形式）。
+
+## v1.0.30 刷新修法（2026-12-05，用户真机录屏证实 1.0.28 修法无效后定；只修刷新数据回填，不动版式/设置页/台单/配置）
+
+### 用户定
+
+点“手动刷新源”后首页空白的问题必须真修好，不只拿掉盖子。1.0.29 已提交在跑构建 #29，不含本修法；1.0.30 只修刷新数据回填。CCTV-17 在用户视频里 0.00 Mbps、加载超时自动切线路，那是源/线路问题，不归 1.0.30，不动台单。
+
+### 定位（代码 + 实测，2026-12-05 15:06–15:30，执行者读 patchtest29d 全链代码 + 实测线上配置/台单）
+
+先纠正任务简报的前提：**首页网格不靠 sortResult observer 回填**。网格（分组/正在播放/频道网格）全在 UserFragment 里，由共享台单加载器（ApiConfig.requestLiveList → finishLiveLoad → TYPE_HOME_LIVE_CHANGED → UserFragment.updateHomeChannelGridUI）供数。sortResult observer 只负责左列分类 + ViewPager fragment 骨架；它收到 null 也会建出 [my0] 骨架 fragment（DefaultConfig.adjustSort(key, list, true) 在 key 为 null 时仍会加 my0，见 DefaultConfig.java:39–56），所以它不是网格空白的主因。
+
+逐环排查（每环都有代码/实测证据）：
+
+- **配置拉取：通。** 用户录屏里设置页显示“配置地址 本地缓存 · Cloudflare 12-05 15:01”——同步时间已更新到 15:01，说明手动刷新那次配置拉取本身成功。fetchConfig 的网络成功分支才会写 Hawk CONFIG_SYNC_TIME（ApiConfig.java:435–436），缓存分支不写。断点在配置拉取之后。
+- **getSort() 传 key：key 为 null，但不是“传错”，且不是主因。** 线上 Worker 配置实测（2026-12-05 15:09，https://tvbox-hkmo-live.jefferywutao.workers.dev/tvbox-config.json）`"sites": []`，与仓库 tvbox-config.json、build/worker.js、README（“sites 为空，只有 lives”）一致。parseJson 的 sites 循环加不进任何源，`if (isFirst && sourceBeanList.size() > 0)` 不成立，setSourceBean() 永不执行，mHomeSource 恒为 null，getHomeSourceBean() 恒返回 emptyHome（ApiConfig.java:78, 1216–1217），其 key 为 null。于是 initData 分支（HomeActivity.java:681）调的是 getSort(null)，SourceViewModel.getSort() 首行即 `if (sourceKey == null) { sortResult.postValue(null); return; }`。这是真实缺陷（纯直播配置下 getSort 对回填零贡献，且每次刷新多 append 一个 fragment，fragments 列表从不清），但 observer 收到 null 仍会 setNewData([my0]) 并调 initViewPager 建出 UserFragment，所以它解释不了网格空白。
+- **observer 是否被 skipNextUpdate 吃掉：不是主因（无证据），但它是真实陷阱。** 全文件唯一置位点是 refreshEmpty()（HomeActivity.java:1115–1116），唯一调用点是 onBackPressed() 里 isLoading() 时（:883–884）。录屏所述操作里没有“加载中按返回”；且即使吃掉，网格（台单加载器驱动）也不依赖这次回包——吃掉解释不了“进直播返回后仍空”。但陷阱是真实的：getSort 每调一次只 post 一次，吃掉即永久不回填，本版顺手清掉（见改动 3）。
+- **LiveData 是否没重新派发：否。** LiveData 按 version 派发，不比较值；postValue(null) 也会派发给已注册的活跃 observer（initViewModel 在 onCreate:193 注册，早于 initData:200）。且 Toast“已刷新”已出，证明分支同步执行到了 getSort() 之后。
+- **拉取是否 post 了 null：是，但如上，post null 不是网格空白的原因。** getSort 各分支都会 post（type 0/1/4 的 onError post null、type 3 的 finally 里 sortJson 为 null 时 post null、其余分支 post null）；唯一能“不 post”的是 getSource() 返回 null 时在 `sourceBean.getType()` 抛 NPE——那会先于 Toast 崩掉，与“Toast 已出、App 活着”矛盾，排除。
+- **台单/m3u 本身：通。** 实测 https://cfg.jpower.cc.cd/hk-mo-tw.m3u（2026-12-05 15:11）首行 `#EXTM3U version="20261205"`，过 v1.0.25r R1 门（8 位合法日期、≥最低支持 20261205；存储戳不可能高于当日首版戳）；72 台可解析；同一 host 的配置拉取 15:01 已成功。版本戳门不是断点。
+- **真断点——共享台单加载器 FAILED 粘滞 + 刷新分支不重拉台单（主因，代码可证）：** requestLiveList / finishLiveLoad 是单次尝试（ApiConfig.java:1476–1600）：一次失败（任何一次网络抖动、解析失败、版本门拒绝）即进 LIVE_STATE_FAILED；UserFragment.ensureHomeLiveList()（:651–655）与 onFragmentResume（经 refreshHomeChannelGrid）见 FAILED 就直接返回、不再重拉；HomeActivity.onResume 也不碰网格。1.0.28 的刷新分支只调 getSort + 同步 Toast，完全不碰台单加载器。所以**一次失败后，刷新按钮永远救不回首页**——5 秒后、进直播返回后、进设置返回后依然空，都与此一致（没有任何一个返回路径会重拉台单或重置 FAILED）。1.0.28 的 showSuccess 盖子从不是病因：转圈已消失、Toast 已出，证明盖子与分支都走到了，缺的是数据回填本身。
+
+**残留未解（诚实记录，不掩盖）：** 按代码，进直播应经 LivePlayActivity.loadProxyLives → requestLiveList 重新拉取并把共享状态治回 READY，事件应使后台 fragment 重绘；录屏却显示返回后仍空。静态读码无法解释这一步——可能原因：用户进直播的实际点按路径/时机，或 fragment 可见性/事件投递的运行时状态（注：BaseLazyFragment 的 onFragmentResume 只在不可见→可见跃迁时触发，Activity 停/返不触发；init() 只在首次可见时跑）。修法不依赖这一推测：刷新按钮本身改为强制重拉 + 延时复核真列表 + 失败重试 + 成功才 Toast，并补发一次事件；真机验收必须覆盖“进直播返回后网格仍在”这一项（见下）。若复现仍空，则断点在返回路径而非刷新路径，需另查，不许再把盖子/observer 当病因。
+
+### 与 1.0.28 修法的区别
+
+|  | 1.0.28 | 1.0.30 |
+|---|---|---|
+| 断点认定 | 盖子（showLoading 后 observer 被吃、showSuccess 调不到） | 共享台单加载器 FAILED 粘滞 + 刷新分支不重拉台单；盖子不是病因 |
+| 修法 | 分支里补一句 showSuccess() 拿掉盖子 | 配置成功就 force=true 强制重拉当前台单；延时复核真列表，成功才报“已刷新”；FAILED 只重试一次；复核成功补发事件；点按处清 skipNextUpdate |
+| Toast 语义 | 同步发出，与回填无关（配置失败也报“已刷新”当且仅当 getConfigLoadOk 为真，但与台单无关） | 延时发出，只报复核后的真实结果 |
+| getSort | 视为回填手段 | 承认为纯直播配置下只会 post null，不动它（骨架仍靠它建 my0），回填改走台单加载器 |
+
+### 改动（工作流文件 v1.0.30 节，4 处；未提交、未构建）
+
+- **A1 ApiConfig.java：新增 `public static void reloadHomeLiveListForManualRefresh()`**（插在 `getIjkCodes()` 之前）。从配置留下的台单占位组（groupName 为 `http://127.0.0.1:9978/proxy?...` 的组）里解出当前台单地址；占位组不存在时退回 Hawk 里记的 LIVE_URL（解析成功时由 parseJson 写入，与配置同一地址）；再没有才放弃、由调用方延时复核报失败。以 `requestLiveList(url, true, null)` 强制重拉：force=true 跳过 READY 复用分支、 supersede 同 URL 在途请求，即使 FAILED/LOADING 也重拉；完成时走既有 finishLiveLoad + TYPE_HOME_LIVE_CHANGED 事件，UserFragment 随之重绘。跨包类型全用全限定名，不加 import；不改 requestLiveList/finishLiveLoad/版本戳门。
+- **A2 HomeActivity.java 字段：新增延时复核状态**（homeManualRefresh 字段之后）：`homeRefreshCheckCount`、`homeRefreshRetried`、`homeRefreshCheckRunnable`。Runnable 逻辑：已 finish/destroy 则直接返回；getConfigLoadOk 为假 → Toast“刷新失败，请稍后重试”；hasRealLiveList() 为真 → 补发一次 TYPE_HOME_LIVE_CHANGED（兜住事件丢失，updateHomeChannelGridUI 幂等、重复发无害）→ Toast“已刷新”→ updateHomeTopSyncView()；LOADING 且复核 <5 次 → 1.5 秒后再查；FAILED 且未重试过 → 强制重拉一次、2 秒后再查；其余（重试后仍失败、或加载超约 7.5 秒未落定）→ Toast“频道加载失败，请重试”（若加载随后完成，网格仍会通过事件回来；报失败最长约 11 秒）。
+- **A3 HomeActivity.java 点按处：清 skipNextUpdate。** 手动刷新按钮 onClick 里 `homeManualRefresh = true;` 之后加 `skipNextUpdate = false;`（附注释：refreshEmpty 置起它本意是吃掉已作废的回包，不清零会吃掉本次唯一一次回包）。
+- **A4 HomeActivity.java homeManualRefresh 分支：强制重拉 + 延时复核，Toast 不再同步发。** 保留 1.0.28 的 showSuccess()（盖子仍要拿掉）；homeRefreshOk 为真时调 reloadHomeLiveListForManualRefresh()；updateHomeTopSyncView() 照旧；随后 removeCallbacks + 计数清零 + postDelayed(homeRefreshCheckRunnable, 1500)。原同步 Toast 一行删除（“已刷新”/“刷新失败”改由复核 runnable 按真实结果发）。
+
+未改项与原因：① getSort() 调用行不动——纯直播配置下它只会 post null，但 observer 靠这个 null 建 [my0] 骨架 fragment；删了它冷启动建不出 fragment，改它无收益。② initViewPager / fragments 列表不动——每次刷新多 append 一个 fragment 是既有行为（冷启动也如此），显示上 position 0 仍复用旧 fragment，动它有 FragmentManager 标签复用风险，无可见收益。③ 1.0.27 标题/转屏/列表修复、1.0.26 诊断代码、1.0.28 showSuccess、1.0.29（A1–A6/B/C）与 D——一行未动。④ 台单、配置、版本戳门（v1.0.25r R1）、CLEAR_TASK——全不动；CCTV-17 的 0.00 Mbps 是源/线路问题，不归本版。⑤ 不加新 R.id、不动 XML、不加新 Activity。
+
+残留风险：①失败 Toast 最长约 11 秒才出（5 次 LOADING 复核 + 1 次重试）；m3u 只有约 10KB，正常 1.5 秒内落定，走不到上限。②复核 runnable 在 onPause 时会被 HomeActivity 既有的 `mHandler.removeCallbacksAndMessages(null)` 清掉——用户点刷新后立即进直播时收不到 Toast，但网格回填走事件、不受影响；Toast 只是提示。③若真机复现“进直播返回后网格仍空”（见上“残留未解”），断点在返回路径，需另查；本版只保证刷新按钮本身能强制回填。④Hawk LIVE_URL 兜底：若用户在设置里改过直播地址且配置解析又没留下占位组，重拉会用 Hawk 地址——那正是用户当前配的地址，不算错用；正常流程占位组都在，走不到兜底。
+
+真机验收（用户按此验，缺一不可）：①点“手动刷新源”：不退出、不闪白、不进直播；约 1.5 秒后弹“已刷新”，首页分组（香港/澳门/台湾/国内）+ 正在播放条 + 频道网格完整回来，顶栏同步时间更新；②再点一次，同样回来（第二次点时台单是强制重拉的，不是缓存复用）；③切组（点另一分组卡片）网格切换正常，再切回香港正常；④进直播（播任意台）再返回，首页仍在（分组/正在播放/网格都在，不用再点刷新）；⑤进设置页再返回，首页仍在；⑥断网时点刷新：约 11 秒内弹“频道加载失败，请重试”（不是“已刷新”），不断网恢复后点刷新能回来；⑦另跑 1.0.25 验收清单回归。
+
+验证（执行者，2026-12-05 全新上游克隆 patchtest30 @ 4d41b03，全链通过，exit 0）：YAML 解析通过；抽 heredoc（去 10 格缩进，5292 行）py_compile 通过；全链打印全部 12 个 patch OK（v1.0.17、v1.0.17b、v1.0.21、v1.0.22、v1.0.23、v1.0.25、v1.0.26、v1.0.27、v1.0.28、v1.0.29、v1.0.29-settings、v1.0.30），全部 assert（锚点 count==1）通过；v1.0.30 标记逐项核对全在——ApiConfig.reloadHomeLiveListForManualRefresh 定义 1 处、HomeActivity 引用 2 处（分支 + 复核重试）、homeRefreshCheckRunnable/CheckCount/Retried 相关行 13 行、“频道加载失败，请重试”1 处、点按处 skipNextUpdate = false 在 HomeActivity:365、v1.0.30 注释 ApiConfig 1 处 + HomeActivity 3 处；1.0.28/1.0.29/D 代码未动（全链 assert 与打印即证，工作流文件里三节 print 行俱在）；括号平衡（状态机分词器，跳过注释与字符串/字符字面量）HomeActivity/ApiConfig/UserFragment 三文件 depth 全 0；v1.0.30 未动 XML，此前改过的三处 XML（activity_home、item_source_tag、shape_user_home）well-formed。**版式未在真机验证（只能由用户真机验）。CI 编译仍是真检验。**
+
+待办：主代理复核 → 提交（build-apk.yml + 本方案文档两笔）→ 手动触发构建 #30 → 验包交付（arm64/armv7 文件形式）→ 用户按上真机验收。

@@ -5164,6 +5164,186 @@ jobs:
           p.write_text(t)
           print("SettingActivity: onBackPressed removed (v1.0.29 settings D8)")
           print("v1.0.29-settings patch OK")
+          # ================= HMTV v1.0.30 (fix, 2026-12-05) =================
+          #   用户真机录屏证实 1.0.28 修法无效: 点"手动刷新源", 弹"已刷新", 首页分组/
+          #   正在播放/频道网格一直空; 5 秒后、进直播返回后、进设置返回后依然空。
+          #   定位(代码 + 实测, 详见方案文档 v1.0.30 节):
+          #   - 配置拉取本身成功: 设置页同步时间已到 15:01, Worker 配置 sites 为空是
+          #     纯直播设计的既有状态, m3u 首行 version="20261205" 过 R1 门。断点在
+          #     配置拉取之后。
+          #   - 首页网格不靠 sortResult observer 回填: 纯直播配置 sites=[] 导致
+          #     getHomeSourceBean() 恒为 emptyHome、key 为 null, getSort(null) 只会
+          #     post null; observer 收到 null 仍会建 [my0] 骨架 fragment, 所以
+          #     getSort/observer/skipNextUpdate 都不是网格空白的主因, 1.0.28 的
+          #     showSuccess 盖子也从不是病因(转圈已消失、Toast 已出)。
+          #   - 真断点在共享台单加载器: 单次失败即进 LIVE_STATE_FAILED 且粘滞;
+          #     UserFragment.ensureHomeLiveList / onFragmentResume 见 FAILED 就
+          #     直接返回、不再重拉; 刷新分支原来只调 getSort、不碰台单加载器, 所以
+          #     一次失败后刷新按钮永远救不回首页。LiveData 按 version 派发(不比值),
+          #     postValue(null) 也会派发; skipNextUpdate 唯一置位点是 refreshEmpty
+          #     <- onBackPressed(isLoading), 录屏无此操作, 但它是真实的单点吞包陷阱。
+          #   修法(只在既有流程内, 不动版式/设置页/台单/配置, 不动 CLEAR_TASK,
+          #   不动 1.0.27 标题/转屏/列表与 1.0.26 诊断):
+          #   1) ApiConfig.reloadHomeLiveListForManualRefresh(): 从配置留下的台单占位
+          #      组里解出当前台单地址(Hawk LIVE_URL 兜底), 以 force=true 强制重拉;
+          #      完成时走既有 finishLiveLoad + TYPE_HOME_LIVE_CHANGED 事件。
+          #   2) homeManualRefresh 分支: 配置成功就强制重拉台单; Toast 不再同步发,
+          #      改由延时复核 runnable 落定后按真实结果报("已刷新"仅当共享列表里有
+          #      真台单; FAILED 只强制重试一次, 仍失败才报"频道加载失败，请重试")。
+          #      复核成功时补发一次 TYPE_HOME_LIVE_CHANGED, 兜住事件丢失。
+          #   3) 点按处清掉 skipNextUpdate: 新的显式刷新必须收得到回包。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+          t = p.read_text()
+          old = "    public List<IJKCode> getIjkCodes() {"
+          assert t.count(old) == 1, "ApiConfig getIjkCodes not found"
+          new = "\n".join([
+              "    // HMTV v1.0.30: 手动刷新源时强制重拉台单。共享台单加载器是单次尝试:",
+              "    // 一次失败即进 LIVE_STATE_FAILED, 而 UserFragment.ensureHomeLiveList /",
+              "    // onFragmentResume 见 FAILED 就直接返回、不再重拉; 刷新分支原来只调",
+              "    // getSort —— 纯直播配置 sites 为空, getHomeSourceBean() 恒为 emptyHome,",
+              "    // getSort(null) 只会 post null, 与台单无关 —— 所以一次失败后刷新按钮",
+              "    // 永远救不回首页。force=true 绕开状态机: 即使 FAILED/LOADING 也重拉",
+              "    // 当前配置的台单地址; 完成时走既有 finishLiveLoad + TYPE_HOME_LIVE_CHANGED,",
+              "    // UserFragment 随之重绘。找不到台单地址时直接返回, 由调用方延时复核报失败。",
+              "    public static void reloadHomeLiveListForManualRefresh() {",
+              "        String liveUrl = null;",
+              "        try {",
+              "            java.util.List<com.github.tvbox.osc.bean.LiveChannelGroup> groups = ApiConfig.get().getChannelGroupList();",
+              "            if (groups != null) {",
+              "                for (com.github.tvbox.osc.bean.LiveChannelGroup g : groups) {",
+              "                    if (g != null && g.getGroupName() != null && g.getGroupName().trim().startsWith(\"http://127.0.0.1\")) {",
+              "                        android.net.Uri parsed = android.net.Uri.parse(g.getGroupName().trim());",
+              "                        String ext = parsed.getQueryParameter(\"ext\");",
+              "                        if (ext != null && !ext.isEmpty()) {",
+              "                            liveUrl = new String(android.util.Base64.decode(ext, android.util.Base64.DEFAULT | android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP), \"UTF-8\").trim();",
+              "                        }",
+              "                        break;",
+              "                    }",
+              "                }",
+              "            }",
+              "        } catch (Throwable th) {",
+              "            th.printStackTrace();",
+              "        }",
+              "        if (liveUrl == null || liveUrl.isEmpty()) {",
+              "            // 配置解析没留下台单占位组时退回 Hawk 里记的台单地址(解析成功时由",
+              "            // parseJson 写入, 与配置同一地址); 再没有才放弃, 调用方会报失败。",
+              "            try { liveUrl = com.orhanobut.hawk.Hawk.get(com.github.tvbox.osc.util.HawkConfig.LIVE_URL, \"\"); } catch (Throwable th) { liveUrl = null; }",
+              "        }",
+              "        if (liveUrl == null || liveUrl.trim().isEmpty()) return;",
+              "        requestLiveList(liveUrl.trim(), true, null);",
+              "    }",
+              "    public List<IJKCode> getIjkCodes() {",
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("ApiConfig: reloadHomeLiveListForManualRefresh (v1.0.30)")
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = p.read_text()
+          old = "\n".join([
+              "    boolean homeManualRefresh = false;",
+              "    long homeRefreshLastTapMs = 0L;",
+          ])
+          assert t.count(old) == 1, "HomeActivity homeManualRefresh fields not found"
+          new = "\n".join([
+              "    boolean homeManualRefresh = false;",
+              "    long homeRefreshLastTapMs = 0L;",
+              "    // HMTV v1.0.30: 手动刷新延时复核的状态。同步 Toast 证明不了回填, 只有等",
+              "    // 台单加载器落定后再看共享列表里有没有真台单才算数; 失败只重试一次。",
+              "    private int homeRefreshCheckCount = 0;",
+              "    private boolean homeRefreshRetried = false;",
+              "    private final Runnable homeRefreshCheckRunnable = new Runnable() {",
+              "        @Override",
+              "        public void run() {",
+              "            try {",
+              "                if (isFinishing() || isDestroyed()) return;",
+              "                if (!com.github.tvbox.osc.api.ApiConfig.getConfigLoadOk()) {",
+              "                    try { android.widget.Toast.makeText(HomeActivity.this, \"刷新失败，请稍后重试\", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}",
+              "                    return;",
+              "                }",
+              "                if (com.github.tvbox.osc.api.ApiConfig.hasRealLiveList()) {",
+              "                    // 补发一次事件: 兜住刷新分支发事件时 fragment 尚未注册/创建的丢失情况;",
+              "                    // updateHomeChannelGridUI 幂等, 重复发无害。",
+              "                    try { org.greenrobot.eventbus.EventBus.getDefault().post(new com.github.tvbox.osc.event.RefreshEvent(com.github.tvbox.osc.event.RefreshEvent.TYPE_HOME_LIVE_CHANGED)); } catch (Throwable ignored) {}",
+              "                    try { android.widget.Toast.makeText(HomeActivity.this, \"已刷新\", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}",
+              "                    try { updateHomeTopSyncView(); } catch (Throwable ignored) {}",
+              "                    return;",
+              "                }",
+              "                int homeLiveState = com.github.tvbox.osc.api.ApiConfig.getLiveState();",
+              "                if (homeLiveState == com.github.tvbox.osc.api.ApiConfig.LIVE_STATE_LOADING && homeRefreshCheckCount < 5) {",
+              "                    homeRefreshCheckCount++;",
+              "                    mHandler.postDelayed(homeRefreshCheckRunnable, 1500);",
+              "                    return;",
+              "                }",
+              "                if (homeLiveState == com.github.tvbox.osc.api.ApiConfig.LIVE_STATE_FAILED && !homeRefreshRetried) {",
+              "                    homeRefreshRetried = true;",
+              "                    try { com.github.tvbox.osc.api.ApiConfig.reloadHomeLiveListForManualRefresh(); } catch (Throwable ignored) {}",
+              "                    mHandler.postDelayed(homeRefreshCheckRunnable, 2000);",
+              "                    return;",
+              "                }",
+              "                // 仍无真台单: 失败已重试过、或加载超过约 7.5 秒未落定。报失败; 若加载",
+              "                // 随后完成, 网格仍会通过 TYPE_HOME_LIVE_CHANGED 事件回来。",
+              "                try { android.widget.Toast.makeText(HomeActivity.this, \"频道加载失败，请重试\", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}",
+              "            } catch (Throwable ignored) {}",
+              "        }",
+              "    };",
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("HomeActivity: homeRefreshCheckRunnable fields (v1.0.30)")
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = p.read_text()
+          old = "\n".join([
+              "                    homeManualRefresh = true;",
+              "                    useCacheConfig = false;",
+          ])
+          assert t.count(old) == 1, "HomeActivity manual refresh click not found"
+          new = "\n".join([
+              "                    homeManualRefresh = true;",
+              "                    // HMTV v1.0.30: 清掉上次中断加载留下的 skipNextUpdate。refreshEmpty()",
+              "                    // (返回键打断加载时) 置起它, 本意是吃掉那次已作废的 getSort 回包; 但它",
+              "                    // 不清零就会吃掉本次手动刷新的唯一一次回包, 网格永不回填。本次是用户",
+              "                    // 显式点的新刷新, 必须收得到回包。",
+              "                    skipNextUpdate = false;",
+              "                    useCacheConfig = false;",
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("HomeActivity: skipNextUpdate cleared on manual refresh tap (v1.0.30)")
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = p.read_text()
+          old = "\n".join([
+              "                try { showSuccess(); } catch (Throwable ignored) {}",
+              "                try { android.widget.Toast.makeText(HomeActivity.this, homeRefreshOk ? \"已刷新\" : \"刷新失败，请稍后重试\", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}",
+              "                updateHomeTopSyncView();",
+              "                return;",
+          ])
+          assert t.count(old) == 1, "HomeActivity homeManualRefresh branch Toast not found"
+          new = "\n".join([
+              "                try { showSuccess(); } catch (Throwable ignored) {}",
+              "                // HMTV v1.0.30: 真修法 —— 配置拉取成功只证明配置回来了, 不证明台单回来了。",
+              "                // 首页分组/正在播放/频道网格全在 UserFragment 里, 由共享台单加载器供数;",
+              "                // 该加载器单次失败即进 LIVE_STATE_FAILED, 而 ensureHomeLiveList /",
+              "                // onFragmentResume 见 FAILED 就直接返回、不再重拉; 原分支只调 getSort,",
+              "                // 纯直播配置 sites 为空、getSort(null) 只会 post null, 与台单无关, 所以",
+              "                // 一次失败后刷新按钮永远救不回首页(1.0.28 只拿掉盖子, 盖子从不是病因)。",
+              "                // 配置成功就以 force=true 强制重拉当前台单, 再延时复核回填结果, 成功",
+              "                // 才报\"已刷新\"; 失败再强制重试一次, 仍失败才报失败。Toast 不再同步发。",
+              "                if (homeRefreshOk) {",
+              "                    try { com.github.tvbox.osc.api.ApiConfig.reloadHomeLiveListForManualRefresh(); } catch (Throwable ignored) {}",
+              "                }",
+              "                updateHomeTopSyncView();",
+              "                try {",
+              "                    mHandler.removeCallbacks(homeRefreshCheckRunnable);",
+              "                    homeRefreshCheckCount = 0;",
+              "                    homeRefreshRetried = false;",
+              "                    mHandler.postDelayed(homeRefreshCheckRunnable, 1500);",
+              "                } catch (Throwable ignored) {}",
+              "                return;",
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("HomeActivity: manual refresh force live reload + delayed verify (v1.0.30)")
+          print("v1.0.30 patch OK")
           PY
           grep -n "app_name\|app_source" app/src/main/res/values/strings.xml | head -3
           grep -n "app_name" app/src/main/res/values-zh/strings.xml
