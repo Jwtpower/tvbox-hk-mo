@@ -6683,6 +6683,61 @@ jobs:
           p.write_text(t)
           print("HomeActivity: poll timeout comment (v1.0.34 B)")
           print("v1.0.34 patch OK")
+          # ================= HMTV v1.0.35 (manual refresh does not rebuild ViewPager, 2026-12-05) =================
+          #   模拟器实测(1.0.34, Appetize Pixel 7 / Android 13): 点手动刷新源, 同步时间更新
+          #   (刷新执行了), 但首页立刻变空、等 20 秒仍空、点直播导航也不恢复, 只有重启才回来;
+          #   诊断 live-finish 却显示 commit=ok、频道 0->72、事件 posted=true —— 数据到了,
+          #   网格没重画。两路调查员并行追查, 根因收敛(详见方案文档 v1.0.35 节):
+          #   - 每次刷新必走 getSort → sortResult 观察者 → initViewPager 重建 ViewPager。
+          #     adjustSort 恒补一个 "my0", sort 永非空, initViewPager 每次刷新必跑; 它只
+          #     append 不 clear、换新 adapter; setAdapter → removeAllViews() 摘掉正在显示
+          #     的 UserFragment 的 view; HomePageAdapter.destroyItem 只 hide 不 detach,
+          #     view 成孤儿永不加回; 数据重绘画进孤儿视图, 屏幕空白; 只有重启(新进程、只建
+          #     一次 adapter)能恢复。1.0.28/1.0.33/1.0.34 修的都是数据、事件层, 不在这一层。
+          #   Gemini + ChatGPT 两路独立复核(结论一致, 详见方案文档 v1.0.35 节):
+          #   - 孤儿化机制大方向成立, 但未完全证实(缺判别实验; 数据层空 / LoadSir 盖子同症状
+          #     未排除); 原先三项捆绑修法全部否决: 修复 1 按原文写会恒等、连首次启动都跳过,
+          #     且只比 id 太粗; 修复 2 “全新 fragment”是错的(clear 清不掉 FragmentManager
+          #     里的旧 fragment, 按 tag 仍复用旧实例), 且改 destroyItem 有切页副作用;
+          #     修复 3 前提在 main 分支定位不到 Fix A 原文、与本次空白无关。
+          #   - 两路首选同一个最小修法: 手动刷新根本不重建 ViewPager, 只重新拉数据、发事件
+          #     让已有的 UserFragment 原地重画网格。
+          #   修法(只做这一项最小修法, 不捆绑、不多做):
+          #   C1. initViewPager 只在首次构建时执行: 入口处守卫 —— mViewPager 已有 adapter
+          #      时直接 return; 只有 adapter 为空(首次构建)才往下走。观察者照常更新 sortAdapter
+          #      (setNewData), 刷新只走数据事件(TYPE_HOME_LIVE_CHANGED → UserFragment.refresh()
+          #      → refreshHomeChannelGrid() 原地重画, 每次重读共享列表, 台单变了能联动)。
+          #      refreshEmpty() 的恢复路径不受影响: 它调 initViewPager(null) 时若 adapter 为
+          #      空仍可建; 若 adapter 已存在但首页为空, 靠事件重画恢复, 不走重建。
+          #      不碰 HomePageAdapter.destroyItem, 不改 parseJson 的 type 判断(Fix A 加固拆出,
+          #      以后单独做)。1.0.34 的诊断(live-request/live-version/live-finish/live-event、
+          #      D1/D3/D5)全部保留。
+          # C1: HomeActivity.initViewPager —— 只在首次构建时执行(手动刷新不重建 ViewPager)。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = p.read_text()
+          old = "\n".join([
+              '    private void initViewPager(AbsSortXml absXml) {',
+              '        if (sortAdapter.getData().size() > 0) {',
+          ])
+          assert t.count(old) == 1, "HomeActivity initViewPager head not found"
+          new = "\n".join([
+              '    private void initViewPager(AbsSortXml absXml) {',
+              '        // HMTV v1.0.35: 只在首次构建时执行 —— 手动刷新不重建 ViewPager。',
+              '        // 每次刷新都调 initViewPager 会换新 adapter, setAdapter → removeAllViews()',
+              '        // 摘掉正在显示的 UserFragment 的 view; HomePageAdapter.destroyItem 只 hide',
+              '        // 不 detach, view 成孤儿永不加回, 数据重绘也画进孤儿视图, 首页空白, 只有',
+              '        // 重启恢复。纯直播 sort 恒为 ["my0"], 分类不会变, 首次建好后不需要重建;',
+              '        // 台单变化走 TYPE_HOME_LIVE_CHANGED 事件, 已有的 UserFragment 原地重画网格',
+              '        // (refreshHomeChannelGrid 每次重读共享列表), 联动不受影响。refreshEmpty()',
+              '        // 的恢复路径不受影响: 它调 initViewPager(null) 时若 adapter 为空仍可建;',
+              '        // 若 adapter 已存在但首页为空, 靠事件重画恢复, 不走重建。',
+              '        if (mViewPager != null && mViewPager.getAdapter() != null) return;',
+              '        if (sortAdapter.getData().size() > 0) {',
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("HomeActivity: initViewPager first-build-only (v1.0.35)")
+          print("v1.0.35 patch OK")
           PY
           grep -n "app_name\|app_source" app/src/main/res/values/strings.xml | head -3
           grep -n "app_name" app/src/main/res/values-zh/strings.xml
