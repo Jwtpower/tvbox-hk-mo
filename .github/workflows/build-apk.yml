@@ -3837,6 +3837,211 @@ jobs:
           write(p, t)
           print("HomeActivity: crash dialog hooked")
           print("v1.0.26 patch OK")
+
+          # ================= HMTV v1.0.27 (fix, 2026-12-05) =================
+          # 修用户在 1.0.25/1.0.26 上截图+录屏实证的 4 个 bug, 只修这 4 个, 不加
+          # 功能, 不动台单/配置, 保留 1.0.26 的诊断代码(HmtvCrashDiag + 弹框)。
+          #   1) P0 点“手动刷新源”就退出: 原地重拉, 不再 CLEAR_TASK 重启 Activity。
+          #      刷新源退出不是 Java 未捕获异常(诊断没抓到并弹框), 是重启本身清掉任务。
+          #   2) P1 分组标题压住第一行台: 标题 GONE->VISIBLE 时强制父布局重算。
+          #   3) P1 转屏后竖屏布局坏掉: 直播页加 onConfigurationChanged 重算视频与列表。
+          #   4) P1 直播列表台名截断: 列表加宽 + 字改小, 保证全称看得见。
+          # 约定与前几轮一致: 10 格 YAML 缩进; Java 用 "\n".join([...]) 单引号拼;
+          # 不新增 R.id; 每步 assert 锚点计数; 全限定类名已在上游源码核对。
+
+          # ---------- 1a. HomeActivity: 手动刷新标记字段 ----------
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = p.read_text()
+          old = "    boolean useCacheConfig = true;"
+          assert t.count(old) == 1, "HomeActivity useCacheConfig field not found"
+          new = "\n".join([
+              "    boolean useCacheConfig = true;",
+              "    // HMTV v1.0.27: 手动刷新源改为原地重拉, 不再重启 Activity(CLEAR_TASK 会清掉",
+              "    // 任务导致退到桌面)。homeManualRefresh 标记本次加载是手动刷新, 完成后留在",
+              "    // 首页、不自动进直播; homeRefreshLastTapMs 防连续点按。",
+              "    boolean homeManualRefresh = false;",
+              "    long homeRefreshLastTapMs = 0L;",
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("HomeActivity: manual refresh fields")
+
+          # ---------- 1b. HomeActivity: 刷新按钮改原地重拉 ----------
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = p.read_text()
+          old = "\n".join([
+              "                // 手动刷新源：强制重新拉取配置（不用缓存），重进首页",
+              "                android.content.Intent intent = new android.content.Intent(HomeActivity.this, HomeActivity.class);",
+              "                intent.setFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK | android.content.Intent.FLAG_ACTIVITY_NEW_TASK);",
+              "                android.os.Bundle bundle = new android.os.Bundle();",
+              "                bundle.putBoolean(\"useCache\", false);",
+              "                intent.putExtras(bundle);",
+              "                HomeActivity.this.startActivity(intent);",
+          ])
+          assert t.count(old) == 1, "HomeActivity refresh CLEAR_TASK block not found"
+          new = "\n".join([
+              "                // HMTV v1.0.27: 原地重拉, 不重启 Activity。useCache=false 强制重拉",
+              "                // 当前主页配置 + 台单, 走既有 initData/loadConfig 流程; 加载完成",
+              "                // 后留在首页(见 homeManualRefresh 分支), 不自动进直播。",
+              "                try {",
+              "                    long homeRefreshNow = android.os.SystemClock.uptimeMillis();",
+              "                    if (homeRefreshNow - homeRefreshLastTapMs < 1000) return;",
+              "                    homeRefreshLastTapMs = homeRefreshNow;",
+              "                    homeManualRefresh = true;",
+              "                    useCacheConfig = false;",
+              "                    dataInitOk = false;",
+              "                    initData();",
+              "                } catch (Throwable th) {",
+              "                    homeManualRefresh = false;",
+              "                    useCacheConfig = true;",
+              "                    try { android.widget.Toast.makeText(HomeActivity.this, \"刷新失败，请稍后重试\", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}",
+              "                }",
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("HomeActivity: refresh button in-place reload")
+
+          # ---------- 1c. HomeActivity: 手动刷新完成后留在首页 ----------
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = p.read_text()
+          old = "\n".join([
+              "            if (Hawk.get(HawkConfig.HOME_DEFAULT_SHOW, true)) {",
+              "                jumpActivity(LivePlayActivity.class);",
+          ])
+          assert t.count(old) == 1, "HomeActivity auto-enter live anchor not found"
+          new = "\n".join([
+              "            // HMTV v1.0.27: 手动刷新完成后留在首页, 不自动进直播(刷新前用户就在首页)。",
+              "            // RefreshEvent 已在上面发出, 网格与来源/同步时间随之更新。",
+              "            if (homeManualRefresh) {",
+              "                homeManualRefresh = false;",
+              "                useCacheConfig = true;",
+              "                boolean homeRefreshOk = com.github.tvbox.osc.api.ApiConfig.getConfigLoadOk();",
+              "                try { android.widget.Toast.makeText(HomeActivity.this, homeRefreshOk ? \"已刷新\" : \"刷新失败，请稍后重试\", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}",
+              "                return;",
+              "            }",
+              "            if (Hawk.get(HawkConfig.HOME_DEFAULT_SHOW, true)) {",
+              "                jumpActivity(LivePlayActivity.class);",
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("HomeActivity: manual refresh stays on home")
+
+          # ---------- 2a. UserFragment: 标题加下边距 ----------
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/fragment/UserFragment.java")
+          t = p.read_text()
+          old = "                tp.topMargin = homeDp(8);"
+          assert t.count(old) == 1, "UserFragment title topMargin not found"
+          new = "\n".join([
+              "                tp.topMargin = homeDp(8);",
+              "                tp.bottomMargin = homeDp(8);",
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("UserFragment: title bottom margin")
+
+          # ---------- 2b. UserFragment: 标题可见时强制父布局重算 ----------
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/fragment/UserFragment.java")
+          t = p.read_text()
+          old = "        homeGroupTitleView.setVisibility(android.view.View.VISIBLE);"
+          assert t.count(old) == 1, "UserFragment title setVisible not found"
+          new = "\n".join([
+              "        homeGroupTitleView.setVisibility(android.view.View.VISIBLE);",
+              "        // HMTV v1.0.27: 标题由 GONE 变 VISIBLE 时强制父布局重算, 保证网格被顶下去。",
+              "        // 只靠 visibility 变化时父布局可能不重算(切组后标题盖住第一行), 这里立即",
+              "        // 重算一次, 再下一帧补一次, 切组与横竖屏切换后都不重叠。",
+              "        try {",
+              "            android.view.View homeTitleParent = (android.view.View) homeGroupTitleView.getParent();",
+              "            if (homeTitleParent != null) {",
+              "                homeTitleParent.requestLayout();",
+              "                final android.view.View homeTitleParentView = homeTitleParent;",
+              "                homeTitleParent.post(new Runnable() {",
+              "                    @Override",
+              "                    public void run() {",
+              "                        try { homeTitleParentView.requestLayout(); } catch (Throwable ignored) {}",
+              "                    }",
+              "                });",
+              "            }",
+              "        } catch (Throwable ignored) {}",
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("UserFragment: title force relayout")
+
+          # ---------- 3. LivePlayActivity: 转屏时重算视频与列表 ----------
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/LivePlayActivity.java")
+          t = p.read_text()
+          old = "\n".join([
+              "    @Override",
+              "    protected void onResume() {",
+              "        super.onResume();",
+              "        if (mVideoView != null) {",
+              "            mVideoView.resume();",
+              "        }",
+              "    }",
+          ])
+          assert t.count(old) == 1, "LivePlayActivity onResume anchor not found"
+          new = "\n".join([
+              "    @Override",
+              "    protected void onResume() {",
+              "        super.onResume();",
+              "        if (mVideoView != null) {",
+              "            mVideoView.resume();",
+              "        }",
+              "    }",
+              "",
+              "    // HMTV v1.0.27: 转屏时重算视频与列表尺寸。直播页 sensor 方向且 configChanges",
+              "    // 自己处理、又没有 onConfigurationChanged, 转屏后视频 surface 与列表都还是",
+              "    // 旧方向的尺寸(竖屏变小窗、列表变细缝, 转回去斜着转半天)。这里强制视频按新",
+              "    // 窗口重算, 再复用已有的 mUpdateLayout(255ms 后重算列表)把 SurfaceView 拉回来。",
+              "    @Override",
+              "    public void onConfigurationChanged(android.content.res.Configuration newConfig) {",
+              "        super.onConfigurationChanged(newConfig);",
+              "        try {",
+              "            if (mVideoView != null) {",
+              "                android.view.ViewGroup.LayoutParams homeVideoLp = mVideoView.getLayoutParams();",
+              "                if (homeVideoLp != null) {",
+              "                    homeVideoLp.width = android.view.ViewGroup.LayoutParams.MATCH_PARENT;",
+              "                    homeVideoLp.height = android.view.ViewGroup.LayoutParams.MATCH_PARENT;",
+              "                    mVideoView.setLayoutParams(homeVideoLp);",
+              "                }",
+              "                mVideoView.requestLayout();",
+              "            }",
+              "            android.view.View homeRootView = findViewById(android.R.id.content);",
+              "            if (homeRootView != null) homeRootView.requestLayout();",
+              "            mHandler.postDelayed(mUpdateLayout, 255);",
+              "        } catch (Throwable ignored) {",
+              "        }",
+              "    }",
+          ])
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("LivePlayActivity: onConfigurationChanged relayout")
+
+          # ---------- 4a. 直播列表加宽(频道网格 vs_340 -> vs_480) ----------
+          p = pathlib.Path("app/src/main/res/layout/activity_live_play.xml")
+          t = p.read_text()
+          old = '            android:layout_width="@dimen/vs_340"'
+          assert t.count(old) == 1, "live channel grid width not found"
+          new = '            android:layout_width="@dimen/vs_480"'
+          t = t.replace(old, new, 1)
+          p.write_text(t)
+          print("activity_live_play: channel grid vs_340 -> vs_480")
+
+          # ---------- 4b. 直播列表字改小、序号栏收窄 ----------
+          p = pathlib.Path("app/src/main/res/layout/item_live_channel.xml")
+          t = p.read_text()
+          old = '        android:layout_width="60mm"'
+          assert t.count(old) == 1, "live channel num width not found"
+          t = t.replace(old, '        android:layout_width="40mm"', 1)
+          old = '        android:textSize="24mm"'
+          assert t.count(old) == 1, "live channel num textSize not found"
+          t = t.replace(old, '        android:textSize="16mm"', 1)
+          old = '        android:textSize="22mm"'
+          assert t.count(old) == 1, "live channel name textSize not found"
+          t = t.replace(old, '        android:textSize="15mm"', 1)
+          p.write_text(t)
+          print("item_live_channel: num 60mm/24mm -> 40mm/16mm, name 22mm -> 15mm")
+          print("v1.0.27 patch OK")
           PY
           grep -n "app_name\|app_source" app/src/main/res/values/strings.xml | head -3
           grep -n "app_name" app/src/main/res/values-zh/strings.xml
@@ -3926,3 +4131,4 @@ jobs:
             TVBoxOS/HMTV-armv7.apk
           draft: false
           prerelease: false
+
