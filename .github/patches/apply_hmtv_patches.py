@@ -7249,3 +7249,467 @@ t = t.replace(old, new, 1)
 write(p, t)
 print("LivePlayActivity: clickSettingItem() browse-state guard (v1.0.41)")
 print("v1.0.41 patch OK")
+# ================= HMTV v1.0.46 (真阉割第一刀: 删 Crosswalk + 迅雷, 2026-12-06) =================
+#   背景(用户 2026-12-06 15:34 当面指出): 此前“阉割”只是界面层(藏点播入口、删使用手册
+#   弹窗、配置 JSON 置空), 点播/解析代码与大库全在包里, 包大小基本不动(arm64 约 77.46MB)。
+#   用户指令“自己先试吧”: 做真正的代码级阉割, 自己测好(包变小、直播还能播)再发用户。
+#   两路评审(Gemini 对抗 + ChatGPT 中档第二意见)高度收敛: 第一刀只做 Crosswalk + 迅雷
+#   (+ QuickJS 仅当核查通过才跟进); 其余全部延后。
+#   本刀删除:
+#     Crosswalk: libxwalkcore.so(62MB) + res 数据 k2.dat/1E.pak(约 8MB, 随 AAR 排除自动
+#       消失) + XWalkUtils/XWalkInitDialog/dialog_xwalk + PlayActivity/PlayFragment/
+#       VodController/SystemSettingFragment 内全部 XWalk 分支(改走系统 WebView) +
+#       Manifest 两个 xwalk meta-data + build.gradle fileTree 排除 crosswalk*.aar。
+#     迅雷: jniLibs 两 ABI 的 libxl_thunder_sdk.so + libxl_stat.so + thunder.jar +
+#       util/thunder/(Thunder.java/Jianpian.java) + Detail/PlayActivity/PlayFragment/
+#       SourceViewModel 内全部 Thunder/Jianpian 引用。
+#   本刀不动(延后, 原因见评审简报 hmtv-zhen-yan-ge-ping-shen-jian-bao-2026-12-06.md):
+#     QuickJS + util/js/ + ApiConfig jsLoader(闭包横跨 6 文件 19 处, 含 ApiConfig 核心类,
+#       与点播 dex 移除交织; 收益仅约 1.2MB/包; 第二轮与点播 dex 一起做)。
+#     ua.db(通用 UA 库, 非 JS 专属; 调用方含图片/通用 HTTP/下载, 删后全站共用一条硬编码 UA)。
+#     VLC(42MB)、阿里云播放器(约 11MB)、P2P(5.3MB, 港澳台源大量用 p2p:// 等协议经
+#       App.getp2p() 中转, 盲删会让这类频道全灭)、Exo FFmpeg 扩展 nextlib /
+#       libavcodec.so、点播 dex 代码、IJK、系统播放器/Exo、Conscrypt、dec-0.1.2.jar。
+#     更新弹窗“迅雷下载”按钮(纯外链, 不含 SDK, 砍掉等于砍更新入口, 是产品决策, 第二轮再议)。
+#   防御: PlayerHelper 未知 pl 值一律回落 pl=1 IJK(防 Hawk 历史配置存过 pl=3/4/10 等旧值)。
+#   注意: App.java 的 PARSE_WEBVIEW putDefault(true) 与 HawkConfig.java:71 的注释保留——
+#   键本身保留作默认 true(系统 WebView), 设置页选项已移除, 旧值 false 再无入口可写。
+#   预期收益只是估算(第一刀预计 77MB→约 48MB), 以实测为准, 不对外承诺任何数字。
+def _rep46(t, old, new, n=1):
+    c = t.count(old)
+    assert c == n, "v1.0.46 anchor count %d != %d: %r" % (c, n, old[:90])
+    return t.replace(old, new)
+def _resub46(t, pat, repl):
+    t2, c = re.subn(pat, repl, t, count=1, flags=re.S)
+    assert c == 1, "v1.0.46 regex anchor failed: %r" % pat[:90]
+    return t2
+# ---- A. build.gradle: fileTree 排除 Crosswalk AAR(工作流仍下载进 app/libs/, 但不再打包) ----
+p = pathlib.Path("app/build.gradle")
+t = read(p)
+t = _rep46(t, """    api fileTree(dir: "libs", include: ['*.jar', '*.aar'])""",
+"""    api fileTree(dir: "libs", include: ['*.jar', '*.aar'], exclude: ['crosswalk*'])""")
+write(p, t)
+print("v1.0.46: build.gradle fileTree excludes crosswalk*")
+# ---- B. AndroidManifest: 删两个 xwalk meta-data ----
+p = pathlib.Path("app/src/main/AndroidManifest.xml")
+t = read(p)
+t = _rep46(t, """        <meta-data
+            android:name="xwalk_enable_download_mode"
+            android:value="enable" />
+        <meta-data
+            android:name="xwalk_verify"
+            android:value="disable" />
+""", "")
+write(p, t)
+print("v1.0.46: Manifest xwalk meta-data removed")
+# ---- C. PlayerHelper: 未知 pl 值一律回落 pl=1 IJK ----
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/util/PlayerHelper.java")
+t = read(p)
+t = _rep46(t, """        if (forcePlayerType >= 0) playerType = forcePlayerType;""",
+"""        if (forcePlayerType >= 0) playerType = forcePlayerType;
+        // HMTV 真阉割第一刀: 未知 pl 值一律回落到 IJK (pl=1), 防 Hawk 历史配置存过旧值导致无分支/无声
+        if (playerType != 0 && playerType != 1 && playerType != 2 && playerType != 3 && playerType != 4) playerType = 1;""")
+t = _rep46(t, """        int playType = Hawk.get(HawkConfig.PLAY_TYPE, 0);""",
+"""        int playType = Hawk.get(HawkConfig.PLAY_TYPE, 0);
+        // HMTV 真阉割第一刀: 未知 pl 值一律回落到 IJK (pl=1), 防 Hawk 历史配置存过旧值导致无分支/无声
+        if (playType != 0 && playType != 1 && playType != 2 && playType != 3 && playType != 4) playType = 1;""")
+write(p, t)
+print("v1.0.46: PlayerHelper unknown-pl fallback to IJK")
+# ---- D. VodController: evaluateScript 去 XWalk 参数 ----
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/player/controller/VodController.java")
+t = read(p)
+t = _rep46(t, """import org.xwalk.core.XWalkView;
+""", "")
+t = _rep46(t, """    public void evaluateScript(SourceBean sourceBean,String url, WebView web_view, XWalkView xWalk_view){""",
+"""    public void evaluateScript(SourceBean sourceBean,String url, WebView web_view){""")
+t = _rep46(t, """            if(xWalk_view!=null){
+                //4.0+开始全部支持这种写法
+                xWalk_view.evaluateJavascript(js, null);
+            }
+""", "")
+write(p, t)
+assert "XWalk" not in t and "xwalk" not in t, "v1.0.46: VodController still has XWalk refs"
+print("v1.0.46: VodController XWalk removed")
+# ---- E. SystemSettingFragment: 删嗅探内核选项(字段+初始化+点击监听)与 XWalkInitDialog import ----
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/fragment/SystemSettingFragment.java")
+t = read(p)
+t = _rep46(t, """import com.github.tvbox.osc.ui.dialog.XWalkInitDialog;
+""", "")
+t = _rep46(t, """    private TextView tvParseWebView;
+""", "")
+t = _rep46(t, """        tvParseWebView = findViewById(R.id.tvParseWebView);
+        tvParseWebView.setText(Hawk.get(HawkConfig.PARSE_WEBVIEW, true) ? "系统自带" : "XWalkView");
+""", "")
+t = _rep46(t, """        // 嗅探Webview
+        findViewById(R.id.llParseWebVew).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                FastClickCheckUtil.check(v);
+                boolean useSystem = !Hawk.get(HawkConfig.PARSE_WEBVIEW, true);
+                Hawk.put(HawkConfig.PARSE_WEBVIEW, useSystem);
+                tvParseWebView.setText(Hawk.get(HawkConfig.PARSE_WEBVIEW, true) ? "系统自带" : "XWalkView");
+                if (!useSystem) {
+                    Toast.makeText(mContext, "注意: XWalkView只适用于部分低Android版本，Android5.0以上推荐使用系统自带", Toast.LENGTH_LONG).show();
+                    XWalkInitDialog dialog = new XWalkInitDialog(mContext);
+                    dialog.setOnListener(new XWalkInitDialog.OnListener() {
+                        @Override
+                        public void onchange() {
+                        }
+                    });
+                    dialog.show();
+                }
+            }
+        });
+""", "")
+write(p, t)
+assert "XWalk" not in t and "xwalk" not in t and "tvParseWebView" not in t and "llParseWebVew" not in t, "v1.0.46: SystemSettingFragment still has XWalk refs"
+print("v1.0.46: SystemSettingFragment sniff option removed")
+# ---- F. fragment_system.xml (layout/ 与 layout-v21/ 两份): 删 llParseWebVew 整块 ----
+for _f in ["app/src/main/res/layout/fragment_system.xml", "app/src/main/res/layout-v21/fragment_system.xml"]:
+    p = pathlib.Path(_f)
+    t = read(p)
+    t = _resub46(t, r'                        <LinearLayout\n                            android:id="@\+id/llParseWebVew".*?\n                        </LinearLayout>\n', "")
+    write(p, t)
+    assert "llParseWebVew" not in t and "tvParseWebView" not in t, "v1.0.46: %s still has ParseWebVew" % _f
+print("v1.0.46: fragment_system.xml (layout + layout-v21) sniff row removed")
+# ---- G. PlayActivity: 删全部 XWalk(导入/字段/loadWebView/initWebView/loadUrl/stopLoadWebView/MyXWalkView/configWebViewX5/XWalkWebClient) + 迅雷 ----
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/PlayActivity.java")
+t = read(p)
+t = _rep46(t, """import com.github.tvbox.osc.util.XWalkUtils;
+""", "")
+t = _rep46(t, """import com.github.tvbox.osc.util.thunder.Jianpian;
+import com.github.tvbox.osc.util.thunder.Thunder;
+""", "")
+t = _rep46(t, """import org.xwalk.core.XWalkJavascriptResult;
+import org.xwalk.core.XWalkResourceClient;
+import org.xwalk.core.XWalkSettings;
+import org.xwalk.core.XWalkUIClient;
+import org.xwalk.core.XWalkView;
+import org.xwalk.core.XWalkWebResourceRequest;
+import org.xwalk.core.XWalkWebResourceResponse;
+""", "")
+t = _rep46(t, """import android.webkit.ValueCallback;
+""", "")
+t = _rep46(t, """import java.io.ByteArrayInputStream;
+""", "")
+t = _rep46(t, """    private XWalkView mXwalkWebView;
+    private XWalkWebClient mX5WebClient;
+""", "")
+t = _rep46(t, """    void loadWebView(String url) {
+        if (mSysWebView == null && mXwalkWebView == null) {
+            boolean useSystemWebView = Hawk.get(HawkConfig.PARSE_WEBVIEW, true);
+            if (!useSystemWebView) {
+                XWalkUtils.tryUseXWalk(mContext, new XWalkUtils.XWalkState() {
+                    @Override
+                    public void success() {
+                        initWebView(!sourceBean.getClickSelector().isEmpty());
+                        loadUrl(url);
+                    }
+
+                    @Override
+                    public void fail() {
+                        Toast.makeText(mContext, "XWalkView不兼容，已替换为系统自带WebView", Toast.LENGTH_SHORT).show();
+                        initWebView(true);
+                        loadUrl(url);
+                    }
+
+                    @Override
+                    public void ignore() {
+                        Toast.makeText(mContext, "XWalkView运行组件未下载，已替换为系统自带WebView", Toast.LENGTH_SHORT).show();
+                        initWebView(true);
+                        loadUrl(url);
+                    }
+                });
+            } else {
+                initWebView(true);
+                loadUrl(url);
+            }
+        } else {
+            loadUrl(url);
+        }
+    }""",
+"""    void loadWebView(String url) {
+        // HMTV 真阉割第一刀: Crosswalk 已删, 一律用系统 WebView
+        if (mSysWebView == null) {
+            initWebView(true);
+            loadUrl(url);
+        } else {
+            loadUrl(url);
+        }
+    }""")
+t = _rep46(t, """    void initWebView(boolean useSystemWebView) {
+        if (useSystemWebView) {
+            mSysWebView = new MyWebView(mContext);
+            configWebViewSys(mSysWebView);
+        } else {
+            mXwalkWebView = new MyXWalkView(mContext);
+            configWebViewX5(mXwalkWebView);
+        }
+    }""",
+"""    void initWebView(boolean useSystemWebView) {
+        // HMTV 真阉割第一刀: Crosswalk 已删, 参数保留仅为兼容调用方, 一律建系统 WebView
+        if (mSysWebView == null) {
+            mSysWebView = new MyWebView(mContext);
+            configWebViewSys(mSysWebView);
+        }
+    }""")
+t = _rep46(t, """                if (mXwalkWebView != null) {
+                    mXwalkWebView.stopLoading();
+                    if (webUserAgent != null) {
+                        mXwalkWebView.getSettings().setUserAgentString(webUserAgent);
+                    }
+                    //mXwalkWebView.clearCache(true);
+                    if (webHeaderMap != null) {
+                        mXwalkWebView.loadUrl(url, webHeaderMap);
+                    } else {
+                        mXwalkWebView.loadUrl(url);
+                    }
+                }
+""", "")
+t = _rep46(t, """                if (mXwalkWebView != null) {
+                    mXwalkWebView.stopLoading();
+                    mXwalkWebView.loadUrl("about:blank");
+                    if (destroy) {
+//                        mXwalkWebView.clearCache(true);
+                        mXwalkWebView.removeAllViews();
+                        mXwalkWebView.onDestroy();
+                        mXwalkWebView = null;
+                    }
+                }
+""", "")
+t = _resub46(t, r'''    class MyXWalkView extends XWalkView \{.*?\n    \}\n\n    @SuppressLint\("SetJavaScriptEnabled"\)\n    private void configWebViewSys''', '''    @SuppressLint("SetJavaScriptEnabled")
+    private void configWebViewSys''')
+t = _resub46(t, r'''    @SuppressLint\("SetJavaScriptEnabled"\)\n    private void configWebViewX5\(XWalkView webView\) \{.*?\n    \}\n\n    private class XWalkWebClient extends XWalkResourceClient \{''', '''    private class XWalkWebClient extends XWalkResourceClient {''')
+t = _resub46(t, r'''    private class XWalkWebClient extends XWalkResourceClient \{.*\n    \}\n\n\}''', '''}''')
+t = _rep46(t, """                mController.evaluateScript(sourceBean,url,view,null);""",
+"""                mController.evaluateScript(sourceBean,url,view);""")
+t = _rep46(t, """        Thunder.stop(false); // 停止磁力下载
+        Jianpian.finish();//停止p2p下载
+""", "")
+t = _rep46(t, """        if(Jianpian.isJpUrl(vs.url)){//荐片地址特殊判断
+            String jp_url= vs.url;
+            mController.showParse(false);
+            if(vs.url.startsWith("tvbox-xg:")){
+                playUrl(Jianpian.JPUrlDec(jp_url.substring(9)), null);
+            }else {
+                playUrl(Jianpian.JPUrlDec(jp_url), null);
+            }
+            return;
+        }
+        if (Thunder.play(vs.url, new Thunder.ThunderCallback() {
+            @Override
+            public void status(int code, String info) {
+                if (code < 0) {
+                    setTip(info, false, true);
+                } else {
+                    setTip(info, true, false);
+                }
+            }
+
+            @Override
+            public void list(Map<Integer, String> urlMap) {
+            }
+
+            @Override
+            public void play(String url) {
+                playUrl(url, null);
+            }
+        })) {
+            mController.showParse(false);
+            return;
+        }
+""", "")
+write(p, t)
+assert "XWalk" not in t and "xwalk" not in t and "Thunder" not in t and "Jianpian" not in t, "v1.0.46: PlayActivity still has XWalk/Thunder refs"
+print("v1.0.46: PlayActivity XWalk + Thunder removed")
+# ---- H. PlayFragment: 与 PlayActivity 同构(6 处文本差异: success 分支 initWebView(false); loadUrl/stopLoadWebView 的 isAdded 守卫; MyXWalkView 用 PlayFragment.this) ----
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/fragment/PlayFragment.java")
+t = read(p)
+t = _rep46(t, """import com.github.tvbox.osc.util.XWalkUtils;
+""", "")
+t = _rep46(t, """import com.github.tvbox.osc.util.thunder.Jianpian;
+import com.github.tvbox.osc.util.thunder.Thunder;
+""", "")
+t = _rep46(t, """import org.xwalk.core.XWalkJavascriptResult;
+import org.xwalk.core.XWalkResourceClient;
+import org.xwalk.core.XWalkSettings;
+import org.xwalk.core.XWalkUIClient;
+import org.xwalk.core.XWalkView;
+import org.xwalk.core.XWalkWebResourceRequest;
+import org.xwalk.core.XWalkWebResourceResponse;
+""", "")
+t = _rep46(t, """import android.webkit.ValueCallback;
+""", "")
+t = _rep46(t, """import java.io.ByteArrayInputStream;
+""", "")
+t = _rep46(t, """    private XWalkView mXwalkWebView;
+    private XWalkWebClient mX5WebClient;
+""", "")
+t = _rep46(t, """    void loadWebView(String url) {
+        if (mSysWebView == null && mXwalkWebView == null) {
+            boolean useSystemWebView = Hawk.get(HawkConfig.PARSE_WEBVIEW, true);
+            if (!useSystemWebView) {
+                XWalkUtils.tryUseXWalk(mContext, new XWalkUtils.XWalkState() {
+                    @Override
+                    public void success() {
+                        initWebView(false);
+                        loadUrl(url);
+                    }
+
+                    @Override
+                    public void fail() {
+                        Toast.makeText(mContext, "XWalkView不兼容，已替换为系统自带WebView", Toast.LENGTH_SHORT).show();
+                        initWebView(true);
+                        loadUrl(url);
+                    }
+
+                    @Override
+                    public void ignore() {
+                        Toast.makeText(mContext, "XWalkView运行组件未下载，已替换为系统自带WebView", Toast.LENGTH_SHORT).show();
+                        initWebView(true);
+                        loadUrl(url);
+                    }
+                });
+            } else {
+                initWebView(true);
+                loadUrl(url);
+            }
+        } else {
+            loadUrl(url);
+        }
+    }""",
+"""    void loadWebView(String url) {
+        // HMTV 真阉割第一刀: Crosswalk 已删, 一律用系统 WebView
+        if (mSysWebView == null) {
+            initWebView(true);
+            loadUrl(url);
+        } else {
+            loadUrl(url);
+        }
+    }""")
+t = _rep46(t, """    void initWebView(boolean useSystemWebView) {
+        if (useSystemWebView) {
+            mSysWebView = new MyWebView(mContext);
+            configWebViewSys(mSysWebView);
+        } else {
+            mXwalkWebView = new MyXWalkView(mContext);
+            configWebViewX5(mXwalkWebView);
+        }
+    }""",
+"""    void initWebView(boolean useSystemWebView) {
+        // HMTV 真阉割第一刀: Crosswalk 已删, 参数保留仅为兼容调用方, 一律建系统 WebView
+        if (mSysWebView == null) {
+            mSysWebView = new MyWebView(mContext);
+            configWebViewSys(mSysWebView);
+        }
+    }""")
+t = _rep46(t, """                if (mXwalkWebView != null) {
+                    mXwalkWebView.stopLoading();
+                    if (webUserAgent != null) {
+                        mXwalkWebView.getSettings().setUserAgentString(webUserAgent);
+                    }
+                    //mXwalkWebView.clearCache(true);
+                    if (webHeaderMap != null) {
+                        mXwalkWebView.loadUrl(url, webHeaderMap);
+                    } else {
+                        mXwalkWebView.loadUrl(url);
+                    }
+                }
+""", "")
+t = _rep46(t, """                if (mXwalkWebView != null) {
+                    mXwalkWebView.stopLoading();
+                    mXwalkWebView.loadUrl("about:blank");
+                    if (destroy) {
+//                        mXwalkWebView.clearCache(true);
+                        mXwalkWebView.removeAllViews();
+                        mXwalkWebView.onDestroy();
+                        mXwalkWebView = null;
+                    }
+                }
+""", "")
+t = _resub46(t, r'''    class MyXWalkView extends XWalkView \{.*?\n    \}\n\n    @SuppressLint\("SetJavaScriptEnabled"\)\n    private void configWebViewSys''', '''    @SuppressLint("SetJavaScriptEnabled")
+    private void configWebViewSys''')
+t = _resub46(t, r'''    @SuppressLint\("SetJavaScriptEnabled"\)\n    private void configWebViewX5\(XWalkView webView\) \{.*?\n    \}\n\n    private class XWalkWebClient extends XWalkResourceClient \{''', '''    private class XWalkWebClient extends XWalkResourceClient {''')
+t = _resub46(t, r'''    private class XWalkWebClient extends XWalkResourceClient \{.*\n    \}\n\n?\}''', '''}''')
+t = _rep46(t, """                mController.evaluateScript(sourceBean,url,view,null);""",
+"""                mController.evaluateScript(sourceBean,url,view);""")
+t = _rep46(t, """        Thunder.stop(true); // 停止磁力下载
+        Jianpian.finish();//停止p2p下载
+""", "")
+t = _rep46(t, """        if(Jianpian.isJpUrl(vs.url)){//荐片地址特殊判断
+            String jp_url= vs.url;
+            mController.showParse(false);
+            if(vs.url.startsWith("tvbox-xg:")){
+                playUrl(Jianpian.JPUrlDec(jp_url.substring(9)), null);
+            }else {
+                playUrl(Jianpian.JPUrlDec(jp_url), null);
+            }
+            return;
+        }
+        if (Thunder.play(vs.url, new Thunder.ThunderCallback() {
+            @Override
+            public void status(int code, String info) {
+                if (code < 0) {
+                    setTip(info, false, true);
+                } else {
+                    setTip(info, true, false);
+                }
+            }
+
+            @Override
+            public void list(Map<Integer, String> urlMap) {
+            }
+
+            @Override
+            public void play(String url) {
+                playUrl(url, null);
+            }
+        })) {
+            mController.showParse(false);
+            return;
+        }
+""", "")
+write(p, t)
+assert "XWalk" not in t and "xwalk" not in t and "Thunder" not in t and "Jianpian" not in t, "v1.0.46: PlayFragment still has XWalk/Thunder refs"
+print("v1.0.46: PlayFragment XWalk + Thunder removed")
+# ---- I. DetailActivity: 删 Thunder import 与 onDestroy 调用 ----
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/DetailActivity.java")
+t = read(p)
+t = _rep46(t, """import com.github.tvbox.osc.util.thunder.Thunder;
+""", "")
+t = _rep46(t, """        if (!showPreview) Thunder.stop(true);
+""", "")
+write(p, t)
+assert "Thunder" not in t and "Jianpian" not in t, "v1.0.46: DetailActivity still has Thunder refs"
+print("v1.0.46: DetailActivity Thunder removed")
+# ---- J. SourceViewModel: 删 Thunder import + checkThunder() 整方法 + 两处调用点(直接 post, 语义等价) ----
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/viewmodel/SourceViewModel.java")
+t = read(p)
+t = _rep46(t, """import com.github.tvbox.osc.util.thunder.Thunder;
+""", "")
+t = _resub46(t, r'''    public void checkThunder\(AbsXml data, int index\) \{.*?\n    \}\n\n    private AbsXml xml\(''', '''    private AbsXml xml(''')
+t = _rep46(t, """                    checkThunder(data, 0);""",
+"""                    detailResult.postValue(data);""", n=2)
+write(p, t)
+assert "Thunder" not in t and "Jianpian" not in t, "v1.0.46: SourceViewModel still has Thunder refs"
+print("v1.0.46: SourceViewModel Thunder removed")
+# ---- K. 整文件删除(assert exists, 沿用 1.0.40 M1d 写法) ----
+for _f in [
+    "app/src/main/java/com/github/tvbox/osc/util/XWalkUtils.java",
+    "app/src/main/java/com/github/tvbox/osc/ui/dialog/XWalkInitDialog.java",
+    "app/src/main/res/layout/dialog_xwalk.xml",
+    "app/src/main/java/com/github/tvbox/osc/util/thunder/Thunder.java",
+    "app/src/main/java/com/github/tvbox/osc/util/thunder/Jianpian.java",
+    "app/src/main/jniLibs/arm64-v8a/libxl_thunder_sdk.so",
+    "app/src/main/jniLibs/arm64-v8a/libxl_stat.so",
+    "app/src/main/jniLibs/armeabi-v7a/libxl_thunder_sdk.so",
+    "app/src/main/jniLibs/armeabi-v7a/libxl_stat.so",
+    "app/libs/thunder.jar",
+]:
+    _p = pathlib.Path(_f)
+    assert _p.exists(), "v1.0.46 file missing: %s" % _f
+    _p.unlink()
+    print("v1.0.46 deleted: " + _f)
+pathlib.Path("app/src/main/java/com/github/tvbox/osc/util/thunder").rmdir()
+print("v1.0.46: util/thunder/ dir removed")
+print("v1.0.46 patch OK")
