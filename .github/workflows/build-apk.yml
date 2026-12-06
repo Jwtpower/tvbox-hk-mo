@@ -7192,6 +7192,117 @@ jobs:
               _p.unlink()
           print("ManualDialog: class + layout deleted (v1.0.40)")
           print("v1.0.40 patch OK")
+          # ================= HMTV v1.0.41 (favorites black screen: A' + guarded auto-play #1 + clickSettingItem guard, 2026-12-06) =================
+          #   故障(1.0.40 真机复测 2026-12-06 13:25-14:04 不通过, 未交付; 非崩溃):
+          #   崩溃已修好(4 会话零退桌面、零系统对话框), 但收藏路径黑屏不播流: R2 进收藏面板打开、
+          #   播放器黑屏 0.00 Mbps(显示“Channel 1”/“源 1/1”); R3 面板点按收藏也不播。R0/R1/R7 通过。
+          #   诊断(逐行定点, 两路评审一致认同): (a) -1 路径从不调 playChannel(), 新开播放器实例无流
+          #   可播——1.0.36 方案 B 的设计假设错误(“播放器会继续播进入前的台”, 但新实例没有“之前频道”);
+          #   (b) playChannel() 守卫(行 985-988)把点按吞了——F2c 把 current* 置为 (0,0)(聚焦下标),
+          #   点收藏第 1 条(下标 0)时守卫误判“就是正在播的台”直接 return; 只影响第 1 条。
+          #   用户 2026-12-06 14:25 拍板: 进收藏就播第 1 条(方案 ③“只开面板黑屏等用户点”被否决)。
+          #   两路评审(Gemini 对抗 + ChatGPT 第二意见, 中档推理) + 全文核查定稿(修正版):
+          #   改动 1(A', 根因, 修 R3): F2c 块内只删 `currentLiveChannelIndex = 0;` 一行, 保留分组
+          #   赋值; 守卫一字不动。两行全删不可行: showChannelList() 按 static 残留的 currentChannelGroupIndex
+          #   重载列表, 删了分组赋值面板会显示上次播放分组的台单(1.0.36“缺口 3”注释原文)。
+          #   改动 2(防御, 零行为变化): playChannel() 守卫第二析取加 `currentLiveChannelItem != null`。
+          #   改动 3(B, 入口, 修 R2): F2c 块内 showChannelList() 后加带防护的播收藏第 1 条 + 播后重置
+          #   6 秒面板隐藏定时器。直接调 playChannel, 不走 clickLiveChannel(后者会立即隐藏面板)。
+          #   改动 4(潜伏崩溃, 顺手修): clickSettingItem() 内只对 case 0/1/2 加守卫
+          #   `if (settingGroupIndex <= 2 && !isCurrentLiveChannelValid()) return;`——浏览态下 case 0/1/2 解引用会空指针崩溃, 复测未覆盖; case 3-6 不解引用, 不拦。
+          #   不做: DBG Toast 保留(1.0.42 再删); 失败重置(无现成钩子); Hawk 延后(需重构 playChannel);
+          #   不碰 F2a/F2b/F2c 判定语义; 不碰 isNeedInputPassword() 本体; 不引入新 Activity/新 extra。
+          # 改动 1+3: F2c 块——A' 只删索引赋值一行 + B 带防护播收藏第 1 条(同一次替换, 避免锚点冲突)。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/LivePlayActivity.java")
+          t = read(p)
+          old = "\n".join([
+              '        // HMTV v1.0.36: 浏览模式(channelIndex == -1)——上面只加载了收藏组数据、没切台;',
+              '        // 把“当前分组”指向收藏组后走既有路径展开左面板, 让用户直接看到收藏列表。',
+              '        // 不直接 setVisibility(VISIBLE): showChannelList() 负责滚动定位、焦点、250ms',
+              '        // 滑入动画和 6 秒自动隐藏(与正常打开频道列表一致; 方向键/滚动会重新计时)。',
+              '        // currentLiveChannelIndex 置 0 只为让面板聚焦到收藏第 1 条(可上下导航、点按播',
+              '        // 放); 此时并未播放任何频道, 选台后 playChannel() 会重写这两个值。',
+              '        if (lastLiveChannelIndex == -1 && lastChannelGroupIndex >= 0 && lastChannelGroupIndex < liveChannelGroupList.size()',
+              '                && liveChannelGroupList.get(lastChannelGroupIndex) != null',
+              '                && "收藏".equals(liveChannelGroupList.get(lastChannelGroupIndex).getGroupName())) {',
+              '            currentChannelGroupIndex = lastChannelGroupIndex;',
+              '            currentLiveChannelIndex = 0;',
+              '            showChannelList();',
+              '        }',
+          ])
+          assert t.count(old) == 1, "initLiveState() F2c anchor not found"
+          new = "\n".join([
+              '        // HMTV v1.0.36: 浏览模式(channelIndex == -1)——上面只加载了收藏组数据、没切台;',
+              '        // 把“当前分组”指向收藏组后走既有路径展开左面板, 让用户直接看到收藏列表。',
+              '        // 不直接 setVisibility(VISIBLE): showChannelList() 负责滚动定位、焦点、250ms',
+              '        // 滑入动画和 6 秒自动隐藏(与正常打开频道列表一致; 方向键/滚动会重新计时)。',
+              '        // HMTV v1.0.41: currentLiveChannelIndex 保持 -1 直到真正播放——不再置 0 冒充播放态',
+              '        // (置 0 会让 playChannel() 守卫把面板点按第 1 条误判为“正在播”而吞掉); 面板第 1 条',
+              '        // 暂无聚焦/高亮(已知局限; 触屏点按不受影响, 电视遥控起始无焦点)。currentChannelGroupIndex',
+              '        // 仍须指向收藏组(showChannelList 按它重载列表, 删了会显示错组), 不可删。',
+              '        if (lastLiveChannelIndex == -1 && lastChannelGroupIndex >= 0 && lastChannelGroupIndex < liveChannelGroupList.size()',
+              '                && liveChannelGroupList.get(lastChannelGroupIndex) != null',
+              '                && "收藏".equals(liveChannelGroupList.get(lastChannelGroupIndex).getGroupName())) {',
+              '            currentChannelGroupIndex = lastChannelGroupIndex;',
+              '            showChannelList();',
+              '            // HMTV v1.0.41: 浏览进入时播收藏第 1 条(用户 2026-12-06 已确认接受自动播第 1 条)——新开播放器',
+              '            // 实例没有“之前频道”可续播, -1 路径从不调 playChannel, 留黑屏; 播的是第 1 条',
+              '            // 收藏(不是上次频道), 面板已打开可另选。直接调 playChannel, 不走 clickLiveChannel',
+              '            // (后者会立即隐藏面板)。防护: 空列表/空 URL/sourceIndex 非法时只开面板、不播。',
+              '            java.util.ArrayList<LiveChannelItem> favList41 = getLiveChannels(lastChannelGroupIndex);',
+              '            if (favList41 != null && !favList41.isEmpty() && favList41.get(0) != null',
+              '                    && favList41.get(0).getChannelUrls() != null && !favList41.get(0).getChannelUrls().isEmpty()',
+              '                    && favList41.get(0).getSourceIndex() >= 0 && favList41.get(0).getSourceIndex() < favList41.get(0).getChannelUrls().size()',
+              '                    && favList41.get(0).getUrl() != null && !favList41.get(0).getUrl().isEmpty()) {',
+              '                playChannel(lastChannelGroupIndex, 0, false);',
+              '                // 播后重置 6 秒面板隐藏定时, 否则面板在画面出现(约 10-15 秒缓冲)前自动隐藏。',
+              '                mHandler.removeCallbacks(mHideChannelListRun);',
+              '                mHandler.postDelayed(mHideChannelListRun, 6000);',
+              '            }',
+              '        }',
+          ])
+          t = t.replace(old, new, 1)
+          write(p, t)
+          print("LivePlayActivity: initLiveState() F2c A-prime + guarded auto-play fav #1 (v1.0.41)")
+          # 改动 2: playChannel() 守卫第二析取加空判断(防御性, 零行为变化)。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/LivePlayActivity.java")
+          t = read(p)
+          old = "\n".join([
+              '    private boolean playChannel(int channelGroupIndex, int liveChannelIndex, boolean changeSource) {',
+              '        if ((channelGroupIndex == currentChannelGroupIndex && liveChannelIndex == currentLiveChannelIndex && !changeSource)',
+              '                || (changeSource && currentLiveChannelItem.getSourceNum() == 1)) {',
+          ])
+          assert t.count(old) == 1, "playChannel() guard anchor not found"
+          new = "\n".join([
+              '    private boolean playChannel(int channelGroupIndex, int liveChannelIndex, boolean changeSource) {',
+              '        // HMTV v1.0.41: 第二析取加 currentLiveChannelItem != null(防御性; 现有调用方均已守卫, 零行为变化)——',
+              '        // 守卫本身的无防护解引用是 latent 缺陷, item==null 且 changeSource==true 时会空指针。',
+              '        if ((channelGroupIndex == currentChannelGroupIndex && liveChannelIndex == currentLiveChannelIndex && !changeSource)',
+              '                || (changeSource && currentLiveChannelItem != null && currentLiveChannelItem.getSourceNum() == 1)) {',
+          ])
+          t = t.replace(old, new, 1)
+          write(p, t)
+          print("LivePlayActivity: playChannel() guard second disjunct null check (v1.0.41)")
+          # 改动 4: clickSettingItem() 浏览态守卫(潜伏崩溃: 浏览态 item==null 时 case 0/1/2 直接解引用; 只拦 0/1/2)。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/LivePlayActivity.java")
+          t = read(p)
+          old = "\n".join([
+              '    private void clickSettingItem(int position) {',
+              '        int settingGroupIndex = liveSettingGroupAdapter.getSelectedGroupIndex();',
+          ])
+          assert t.count(old) == 1, "clickSettingItem() anchor not found"
+          new = "\n".join([
+              '    private void clickSettingItem(int position) {',
+              '        int settingGroupIndex = liveSettingGroupAdapter.getSelectedGroupIndex();',
+              '        // HMTV v1.0.41: 浏览态(item==null)下 case 0/1/2 直接解引用 currentLiveChannelItem',
+              '        // (线路切换/画面比例/播放解码)会空指针; case 3/4/5/6 不解引用, 不拦。条件用分组编号',
+              '        // settingGroupIndex(不可用 position<=2——position 是组内条目下标, 会误拦/漏拦)。',
+              '        if (settingGroupIndex <= 2 && !isCurrentLiveChannelValid()) return;',
+          ])
+          t = t.replace(old, new, 1)
+          write(p, t)
+          print("LivePlayActivity: clickSettingItem() browse-state guard (v1.0.41)")
+          print("v1.0.41 patch OK")
           PY
           grep -n "app_name\|app_source" app/src/main/res/values/strings.xml | head -3
           grep -n "app_name" app/src/main/res/values-zh/strings.xml
