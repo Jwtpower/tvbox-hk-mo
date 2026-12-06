@@ -6901,152 +6901,152 @@ jobs:
           p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/LivePlayActivity.java")
           t = read(p)
           old = "\n".join([
-    '            } else {',
-    '                // 旧入口（无名字）：只校验下标范围；越界则按上次播放恢复（结果再做一次越界校验）',
-    '                boolean homeIndexOk = lastChannelGroupIndex >= 0 && lastChannelGroupIndex < liveChannelGroupList.size();'
+              '            } else {',
+              '                // 旧入口（无名字）：只校验下标范围；越界则按上次播放恢复（结果再做一次越界校验）',
+              '                boolean homeIndexOk = lastChannelGroupIndex >= 0 && lastChannelGroupIndex < liveChannelGroupList.size();',
           ])
-    assert t.count(old) == 1, "initLiveState() old-entry anchor not found"
-    new = "\n".join([
-        '            } else {',
-        '                // HMTV v1.0.37: -1 是显式浏览信号(F1 带 channelIndex=-1 进来); 走到这里',
-        '                // 说明 F2a 已否决(该下标的组不是“收藏”组, 即收藏组根本没拼出来), 绝不',
-        '                // 能调用 homeSafeLastChannel() 回退到上次播放。Toast 提示并 finish() 回',
-        '                // 首页。Toast 用 App 级 Context, 否则 finish() 后 Toast 可能随 Activity 消失。',
-        '                // 只判 int 值, 不取组名/下标, 台单为空也不会越界。',
-        '                if (lastLiveChannelIndex == -1) {',
-        '                    android.widget.Toast.makeText(App.getInstance(), "收藏的频道已不在台单中", android.widget.Toast.LENGTH_SHORT).show();',
-        '                    finish();',
-        '                    return;',
-        '                }',
-        '                // 旧入口（无名字）：只校验下标范围；越界则按上次播放恢复（结果再做一次越界校验）',
-'                boolean homeIndexOk = lastChannelGroupIndex >= 0 && lastChannelGroupIndex < liveChannelGroupList.size();',
-])
-t = t.replace(old, new, 1)
-write(p, t)
-print("LivePlayActivity: initLiveState() fav browse -1 intercepted, no silent fallback (v1.0.37)")
-# G2: LivePlayActivity.java —— “可展示收藏是否存在”唯一判定, F1 与 injectFavGroup() 共用。
-#   口径与 injectFavGroup() 的过滤条件逐字一致: 逐字相等、无 trim、getChannelUrls() != null、
-#   组/频道/列表非空。只读比对, 不注入、不改列表(共享判定函数不等于共享层注入)。
-p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/LivePlayActivity.java")
-t = read(p)
-old = "\n".join([
-    '    private void injectFavGroup() {',
+          assert t.count(old) == 1, "initLiveState() old-entry anchor not found"
+          new = "\n".join([
+              '            } else {',
+              '                // HMTV v1.0.37: -1 是显式浏览信号(F1 带 channelIndex=-1 进来); 走到这里',
+              '                // 说明 F2a 已否决(该下标的组不是“收藏”组, 即收藏组根本没拼出来), 绝不',
+              '                // 能调用 homeSafeLastChannel() 回退到上次播放。Toast 提示并 finish() 回',
+              '                // 首页。Toast 用 App 级 Context, 否则 finish() 后 Toast 可能随 Activity 消失。',
+              '                // 只判 int 值, 不取组名/下标, 台单为空也不会越界。',
+              '                if (lastLiveChannelIndex == -1) {',
+              '                    android.widget.Toast.makeText(App.getInstance(), "收藏的频道已不在台单中", android.widget.Toast.LENGTH_SHORT).show();',
+              '                    finish();',
+              '                    return;',
+              '                }',
+              '                // 旧入口（无名字）：只校验下标范围；越界则按上次播放恢复（结果再做一次越界校验）',
+              '                boolean homeIndexOk = lastChannelGroupIndex >= 0 && lastChannelGroupIndex < liveChannelGroupList.size();',
           ])
-    assert t.count(old) == 1, "injectFavGroup() anchor not found"
-    new = "\n".join([
-        '    // HMTV v1.0.37: “可展示收藏是否存在”唯一判定, F1(HomeActivity)与 injectFavGroup() 共用。',
-        '    // 口径与 injectFavGroup() 的过滤条件逐字一致: 逐字相等、无 trim、getChannelUrls() != null、',
-        '    // 组/频道/列表非空。只读比对, 不注入、不改列表。',
-        '    public static boolean hasDisplayableFav(java.util.Set<String> fav, java.util.List<LiveChannelGroup> groups) {',
-        '        if (fav == null || fav.isEmpty() || groups == null || groups.isEmpty()) return false;',
-        '        for (LiveChannelGroup g: groups) {',
-        '            if (g == null || g.getLiveChannels() == null) continue;',
-        '            for (LiveChannelItem item: g.getLiveChannels()) {',
-        '                if (item == null || item.getChannelName() == null || item.getChannelUrls() == null) continue;',
-        '                if (fav.contains(item.getChannelName())) return true;',
-        '            }',
-        '        }',
-        '        return false;',
-        '    }',
-        '    private void injectFavGroup() {',
-])
-t = t.replace(old, new, 1)
-write(p, t)
-print("LivePlayActivity: hasDisplayableFav() shared predicate added (v1.0.37)")
-# G3: injectFavGroup() 用共享判定(与原逻辑等价: displayableFav ⟺ 至少一条匹配 ⟺ favItems 非空)。
-p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/LivePlayActivity.java")
-t = read(p)
-old = "\n".join([
-    '        java.util.Set<String> fav = getFavChannelNames();',
-    '        if (fav.isEmpty()) { reindexGroups(); return;}',
+          t = t.replace(old, new, 1)
+          write(p, t)
+          print("LivePlayActivity: initLiveState() fav browse -1 intercepted, no silent fallback (v1.0.37)")
+          # G2: LivePlayActivity.java —— “可展示收藏是否存在”唯一判定, F1 与 injectFavGroup() 共用。
+          #   口径与 injectFavGroup() 的过滤条件逐字一致: 逐字相等、无 trim、getChannelUrls() != null、
+          #   组/频道/列表非空。只读比对, 不注入、不改列表(共享判定函数不等于共享层注入)。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/LivePlayActivity.java")
+          t = read(p)
+          old = "\n".join([
+              '    private void injectFavGroup() {',
           ])
-    assert t.count(old) == 1, "injectFavGroup() fav anchor not found"
-    new = "\n".join([
-        '        java.util.Set<String> fav = getFavChannelNames();',
-        '        if (fav.isEmpty()) { reindexGroups(); return;}',
-        '        // HMTV v1.0.37: 与 F1 共用同一判定(见 hasDisplayableFav); displayableFav 为真',
-        '        // 当且仅当至少一条收藏名匹配上(过滤条件与下面循环逐字一致), 故插组条件等价。',
-        '        boolean displayableFav = hasDisplayableFav(fav, liveChannelGroupList);',
-        ])
-        t = t.replace(old, new, 1)
-        write(p, t)
-        print("LivePlayActivity: injectFavGroup() uses shared predicate (v1.0.37)")
-        # G4: HomeActivity.switchNav(3) F1 —— 跳转前用共享台单校验, 仅 fail-open, 共用同一判定。
-        p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
-        t = read(p)
-        old = "\n".join([
-            '        if (favNames == null || favNames.isEmpty()) {',
-            '            Toast.makeText(HomeActivity.this, "暂无收藏", Toast.LENGTH_SHORT).show();',
-            '            return;',
-            '        }',
-            '        // channelIndex = -1 是“只选组、不切台”的浏览信号(已有参数, 不新增 extra 键);',
-            ])
-            assert t.count(old) == 1, "HomeActivity F1 anchor not found"
-            new = "\n".join([
-                '        if (favNames == null || favNames.isEmpty()) {',
-                '            Toast.makeText(HomeActivity.this, "暂无收藏", Toast.LENGTH_SHORT).show();',
-                '            return;',
-                '        }',
-                '        // HMTV v1.0.37: 用共享台单校验“可展示收藏是否存在”, 与 injectFavGroup()',
-                '        // 共用同一判定(LivePlayActivity.hasDisplayableFav, 不复制谓词)。fail-open:',
-                '        // 共享台单未就绪/为空时不拦截, 放行并交播放器侧改动 1 裁决; 绝不能把“列表为',
-                '        // 空”当成“零匹配”。共享层不含“收藏”组, 只查频道名、不查组名。',
-                '        java.util.List<com.github.tvbox.osc.bean.LiveChannelGroup> sharedGroups = com.github.tvbox.osc.api.ApiConfig.get().getChannelGroupList();',
-                '        boolean sharedReady = sharedGroups!= null &&!sharedGroups.isEmpty();',
-                '        boolean displayableFav = sharedReady && com.github.tvbox.osc.ui.activity.LivePlayActivity.hasDisplayableFav(favNames, sharedGroups);',
-                '        // HMTV v1.0.37 DBG(临时, 验证通过后删除): F1 读数。fav=集合大小, disp=可展示收藏',
-                '        // (Y 有 / N 无 /? 共享台单未就绪, 此时不拦截)。',
-                '        Toast.makeText(HomeActivity.this, "DBG fav=" + favNames.size() + " disp=" + (sharedReady? (displayableFav? "Y": "N"): "?"), Toast.LENGTH_SHORT).show();',
-                '        if (sharedReady &&!displayableFav) {',
-                '            Toast.makeText(HomeActivity.this, "收藏的频道已不在台单中", Toast.LENGTH_SHORT).show();',
-                '            return;',
-                '        }',
-                '        // channelIndex = -1 是“只选组、不切台”的浏览信号(已有参数, 不新增 extra 键);',
-                ])
-                t = t.replace(old, new, 1)
-                write(p, t)
-                print("HomeActivity: F1 shared-playlist check, fail-open (v1.0.37)")
-                # G5: injectFavGroup() 临时日志(验证通过后删除)——匹配数与是否插入收藏组; 插组条件换成等价的共享判定。
-                p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/LivePlayActivity.java")
-                t = read(p)
-                old = "\n".join([
-                    '                favItems.add(copy);',
-                    '            }',
-                    '        }',
-                    '        if (!favItems.isEmpty()) {',
-                    ])
-                    assert t.count(old) == 1, "injectFavGroup() favItems anchor not found"
-                    new = "\n".join([
-                        '                favItems.add(copy);',
-                        '            }',
-                        '        }',
-                        '        // HMTV v1.0.37 DBG(临时, 验证通过后删除): injectFavGroup 读数。match=匹配上的收藏',
-                        '        // 台数, ins=是否插入“收藏”组(Y/N)。与 F1 的 fav 数、F2a 的组名同框定夺。',
-                        '        android.widget.Toast.makeText(App.getInstance(), "DBG inject match=" + favItems.size() + " ins=" + (displayableFav? "Y": "N"), android.widget.Toast.LENGTH_SHORT).show();',
-                        '        if (displayableFav) {',
-                        ])
-                        t = t.replace(old, new, 1)
-                        write(p, t)
-                        print("LivePlayActivity: injectFavGroup() temp debug toast (v1.0.37)")
-                        # G6: initLiveState() 临时日志(验证通过后删除)——F2a 判定点组名与 channelIndex。
-                        p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/LivePlayActivity.java")
-                        t = read(p)
-                        old = "\n".join([
-                            '        lastChannelGroupIndex = bundle.getInt("groupIndex", 0);',
-                            '        lastLiveChannelIndex = bundle.getInt("channelIndex", 0);',
-                            ])
-                            assert t.count(old) == 1, "initLiveState() extras anchor not found"
-                            new = "\n".join([
-                                '        lastChannelGroupIndex = bundle.getInt("groupIndex", 0);',
-                                '        lastLiveChannelIndex = bundle.getInt("channelIndex", 0);',
-                                '        // HMTV v1.0.37 DBG(临时, 验证通过后删除): F2a 判定点读数。g=该下标的组名',
-                                '        // (OOB 表示下标越界/组不存在), ch=channelIndex(-1 即 F1 的浏览信号)。',
-                                '        android.widget.Toast.makeText(App.getInstance(), "DBG F2a g=" + (lastChannelGroupIndex >= 0 && lastChannelGroupIndex < liveChannelGroupList.size() && liveChannelGroupList.get(lastChannelGroupIndex)!= null && liveChannelGroupList.get(lastChannelGroupIndex).getGroupName()!= null? liveChannelGroupList.get(lastChannelGroupIndex).getGroupName(): "OOB") + " ch=" + lastLiveChannelIndex, android.widget.Toast.LENGTH_SHORT).show();',
-                                ])
-                                t = t.replace(old, new, 1)
-                                write(p, t)
-                                print("LivePlayActivity: initLiveState() temp debug toast (v1.0.37)")
-                                print("v1.0.37 patch OK")
+          assert t.count(old) == 1, "injectFavGroup() anchor not found"
+          new = "\n".join([
+              '    // HMTV v1.0.37: “可展示收藏是否存在”唯一判定, F1(HomeActivity)与 injectFavGroup() 共用。',
+              '    // 口径与 injectFavGroup() 的过滤条件逐字一致: 逐字相等、无 trim、getChannelUrls() != null、',
+              '    // 组/频道/列表非空。只读比对, 不注入、不改列表。',
+              '    public static boolean hasDisplayableFav(java.util.Set<String> fav, java.util.List<LiveChannelGroup> groups) {',
+              '        if (fav == null || fav.isEmpty() || groups == null || groups.isEmpty()) return false;',
+              '        for (LiveChannelGroup g : groups) {',
+              '            if (g == null || g.getLiveChannels() == null) continue;',
+              '            for (LiveChannelItem item : g.getLiveChannels()) {',
+              '                if (item == null || item.getChannelName() == null || item.getChannelUrls() == null) continue;',
+              '                if (fav.contains(item.getChannelName())) return true;',
+              '            }',
+              '        }',
+              '        return false;',
+              '    }',
+              '    private void injectFavGroup() {',
+          ])
+          t = t.replace(old, new, 1)
+          write(p, t)
+          print("LivePlayActivity: hasDisplayableFav() shared predicate added (v1.0.37)")
+          # G3: injectFavGroup() 用共享判定(与原逻辑等价: displayableFav ⟺ 至少一条匹配 ⟺ favItems 非空)。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/LivePlayActivity.java")
+          t = read(p)
+          old = "\n".join([
+              '        java.util.Set<String> fav = getFavChannelNames();',
+              '        if (fav.isEmpty()) { reindexGroups(); return; }',
+          ])
+          assert t.count(old) == 1, "injectFavGroup() fav-empty anchor not found"
+          new = "\n".join([
+              '        java.util.Set<String> fav = getFavChannelNames();',
+              '        if (fav.isEmpty()) { reindexGroups(); return; }',
+              '        // HMTV v1.0.37: 与 F1 共用同一判定(见 hasDisplayableFav); displayableFav 为真',
+              '        // 当且仅当至少一条收藏名匹配上(过滤条件与下面循环逐字一致), 故插组条件等价。',
+              '        boolean displayableFav = hasDisplayableFav(fav, liveChannelGroupList);',
+          ])
+          t = t.replace(old, new, 1)
+          write(p, t)
+          print("LivePlayActivity: injectFavGroup() uses shared predicate (v1.0.37)")
+          # G4: HomeActivity.switchNav(3) F1 —— 跳转前用共享台单校验, 仅 fail-open, 共用同一判定。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+          t = read(p)
+          old = "\n".join([
+              '            if (favNames == null || favNames.isEmpty()) {',
+              '                Toast.makeText(HomeActivity.this, "暂无收藏", Toast.LENGTH_SHORT).show();',
+              '                return;',
+              '            }',
+              '            // channelIndex = -1 是“只选组、不切台”的浏览信号(已有参数, 不新增 extra 键);',
+          ])
+          assert t.count(old) == 1, "HomeActivity F1 anchor not found"
+          new = "\n".join([
+              '            if (favNames == null || favNames.isEmpty()) {',
+              '                Toast.makeText(HomeActivity.this, "暂无收藏", Toast.LENGTH_SHORT).show();',
+              '                return;',
+              '            }',
+              '            // HMTV v1.0.37: 用共享台单校验“可展示收藏是否存在”, 与 injectFavGroup()',
+              '            // 共用同一判定(LivePlayActivity.hasDisplayableFav, 不复制谓词)。fail-open:',
+              '            // 共享台单未就绪/为空时不拦截, 放行并交播放器侧改动 1 裁决; 绝不能把“列表为',
+              '            // 空”当成“零匹配”。共享层不含“收藏”组, 只查频道名、不查组名。',
+              '            java.util.List<com.github.tvbox.osc.bean.LiveChannelGroup> sharedGroups = com.github.tvbox.osc.api.ApiConfig.get().getChannelGroupList();',
+              '            boolean sharedReady = sharedGroups != null && !sharedGroups.isEmpty();',
+              '            boolean displayableFav = sharedReady && com.github.tvbox.osc.ui.activity.LivePlayActivity.hasDisplayableFav(favNames, sharedGroups);',
+              '            // HMTV v1.0.37 DBG(临时, 验证通过后删除): F1 读数。fav=集合大小, disp=可展示收藏',
+              '            // (Y 有 / N 无 / ? 共享台单未就绪, 此时不拦截)。',
+              '            Toast.makeText(HomeActivity.this, "DBG fav=" + favNames.size() + " disp=" + (sharedReady ? (displayableFav ? "Y" : "N") : "?"), Toast.LENGTH_SHORT).show();',
+              '            if (sharedReady && !displayableFav) {',
+              '                Toast.makeText(HomeActivity.this, "收藏的频道已不在台单中", Toast.LENGTH_SHORT).show();',
+              '                return;',
+              '            }',
+              '            // channelIndex = -1 是“只选组、不切台”的浏览信号(已有参数, 不新增 extra 键);',
+          ])
+          t = t.replace(old, new, 1)
+          write(p, t)
+          print("HomeActivity: F1 shared-playlist check, fail-open (v1.0.37)")
+          # G5: injectFavGroup() 临时日志(验证通过后删除)——匹配数与是否插入收藏组; 插组条件换成等价的共享判定。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/LivePlayActivity.java")
+          t = read(p)
+          old = "\n".join([
+              '                favItems.add(copy);',
+              '            }',
+              '        }',
+              '        if (!favItems.isEmpty()) {',
+          ])
+          assert t.count(old) == 1, "injectFavGroup() favItems anchor not found"
+          new = "\n".join([
+              '                favItems.add(copy);',
+              '            }',
+              '        }',
+              '        // HMTV v1.0.37 DBG(临时, 验证通过后删除): injectFavGroup 读数。match=匹配上的收藏',
+              '        // 台数, ins=是否插入“收藏”组(Y/N)。与 F1 的 fav 数、F2a 的组名同框定夺。',
+              '        android.widget.Toast.makeText(App.getInstance(), "DBG inject match=" + favItems.size() + " ins=" + (displayableFav ? "Y" : "N"), android.widget.Toast.LENGTH_SHORT).show();',
+              '        if (displayableFav) {',
+          ])
+          t = t.replace(old, new, 1)
+          write(p, t)
+          print("LivePlayActivity: injectFavGroup() temp debug toast (v1.0.37)")
+          # G6: initLiveState() 临时日志(验证通过后删除)——F2a 判定点组名与 channelIndex。
+          p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/LivePlayActivity.java")
+          t = read(p)
+          old = "\n".join([
+              '            lastChannelGroupIndex = bundle.getInt("groupIndex", 0);',
+              '            lastLiveChannelIndex = bundle.getInt("channelIndex", 0);',
+          ])
+          assert t.count(old) == 1, "initLiveState() extras anchor not found"
+          new = "\n".join([
+              '            lastChannelGroupIndex = bundle.getInt("groupIndex", 0);',
+              '            lastLiveChannelIndex = bundle.getInt("channelIndex", 0);',
+              '            // HMTV v1.0.37 DBG(临时, 验证通过后删除): F2a 判定点读数。g=该下标的组名',
+              '            // (OOB 表示下标越界/组不存在), ch=channelIndex(-1 即 F1 的浏览信号)。',
+              '            android.widget.Toast.makeText(App.getInstance(), "DBG F2a g=" + (lastChannelGroupIndex >= 0 && lastChannelGroupIndex < liveChannelGroupList.size() && liveChannelGroupList.get(lastChannelGroupIndex) != null && liveChannelGroupList.get(lastChannelGroupIndex).getGroupName() != null ? liveChannelGroupList.get(lastChannelGroupIndex).getGroupName() : "OOB") + " ch=" + lastLiveChannelIndex, android.widget.Toast.LENGTH_SHORT).show();',
+          ])
+          t = t.replace(old, new, 1)
+          write(p, t)
+          print("LivePlayActivity: initLiveState() temp debug toast (v1.0.37)")
+          print("v1.0.37 patch OK")
           PY
           grep -n "app_name\|app_source" app/src/main/res/values/strings.xml | head -3
           grep -n "app_name" app/src/main/res/values-zh/strings.xml
