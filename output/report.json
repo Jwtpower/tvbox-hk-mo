@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-08T03:20:34.897282+00:00",
+  "generated_at": "2026-12-09T00:32:04.255162+00:00",
   "upstream_total": 196,
   "hkmo_raw": 116,
   "hkmo_dedup": 87,
   "ok": 33,
-  "final_channels": 24,
-  "final_entries": 30,
+  "final_channels": 22,
+  "final_entries": 28,
   "channels": [
     {
       "name": "HOY TV",
@@ -73,30 +73,10 @@
       ]
     },
     {
-      "name": "TVB1",
-      "sources": [
-        {
-          "url": "https://cc.123.rr.kg/163189/tvb1",
-          "src": "verified",
-          "check": "ok verified"
-        }
-      ]
-    },
-    {
       "name": "TVB亚洲武侠",
       "sources": [
         {
           "url": "https://tv.jpower.cc.cd/cdn6.cc.cd/163189/yzwx",
-          "src": "verified",
-          "check": "ok verified"
-        }
-      ]
-    },
-    {
-      "name": "TVB娱乐新闻台",
-      "sources": [
-        {
-          "url": "https://cc.123.rr.kg/163189/ylxw",
           "src": "verified",
           "check": "ok verified"
         }
