@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-10T16:19:53.386235+00:00",
+  "generated_at": "2026-12-11T17:34:46.852743+00:00",
   "upstream_total": 196,
   "hkmo_raw": 116,
   "hkmo_dedup": 87,
-  "ok": 33,
-  "final_channels": 22,
-  "final_entries": 28,
+  "ok": 31,
+  "final_channels": 21,
+  "final_entries": 26,
   "channels": [
     {
       "name": "HOY TV",
@@ -49,16 +49,6 @@
           "url": "https://tv.jpower.cc.cd/cdn.qd.je/163189/now",
           "src": "verified",
           "check": "ok verified"
-        }
-      ]
-    },
-    {
-      "name": "RTHK TV 31",
-      "sources": [
-        {
-          "url": "https://rthktv31-live.akamaized.net/hls/live/2036818/RTHKTV31/master.m3u8",
-          "src": "iptv-org-hk",
-          "check": "ok 1920x1080"
         }
       ]
     },
@@ -184,11 +174,6 @@
           "url": "https://cdn5.163189.xyz/live/rthk31/stream.m3u8",
           "src": "verified",
           "check": "ok verified"
-        },
-        {
-          "url": "https://rthktv31-live.akamaized.net/hls/live/2036818/RTHKTV31/master.m3u8",
-          "src": "verified",
-          "check": "ok verified"
         }
       ]
     },
@@ -259,6 +244,12 @@
     }
   ],
   "dropped": [
+    {
+      "name": "港台電視31",
+      "url": "https://rthktv31-live.akamaized.net/hls/live/2036818/RTHKTV31/master.m3u8",
+      "src": "sammy0101",
+      "reason": "err:HTTPError:HTTP Error 403: Forbidden"
+    },
     {
       "name": "港台電視32",
       "url": "https://rthktv32-live.akamaized.net/hls/live/2036819/RTHKTV32/master.m3u8",
@@ -520,6 +511,12 @@
     {
       "name": "HOY TV",
       "url": "https://hoytv-live-stream.hoy.tv/ch77/index.m3u8",
+      "src": "iptv-org-hk",
+      "reason": "err:HTTPError:HTTP Error 403: Forbidden"
+    },
+    {
+      "name": "RTHK TV 31",
+      "url": "https://rthktv31-live.akamaized.net/hls/live/2036818/RTHKTV31/master.m3u8",
       "src": "iptv-org-hk",
       "reason": "err:HTTPError:HTTP Error 403: Forbidden"
     },
