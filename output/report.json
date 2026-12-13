@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-12T16:26:11.731442+00:00",
+  "generated_at": "2026-12-13T15:27:35.071187+00:00",
   "upstream_total": 196,
   "hkmo_raw": 116,
   "hkmo_dedup": 87,
@@ -329,7 +329,7 @@
       "name": "港台電視32",
       "url": "http://45.192.97.170:8880/play/1203.m3u8",
       "src": "sammy0101",
-      "reason": "no-res-info"
+      "reason": "not-m3u8"
     },
     {
       "name": "Now新聞台",
