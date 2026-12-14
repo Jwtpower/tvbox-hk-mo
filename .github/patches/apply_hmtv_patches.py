@@ -9067,7 +9067,17 @@ t = _rep47(t, old, new, "HomeActivity loadConfig error dialog hook")
 write(p, t)
 print("HomeActivity: config error dialog with restore default (v1.0.47)")
 
-# ---------- 11. 收尾断言：代码不再读 app_source，闸门关键点齐全 ----------
+# ---------- 11. 收尾扫尾 + 断言：代码不再读 app_source ----------
+# 逐文件打补丁容易漏网（构建 #48 漏 migrateFromLegacy 播种行、#49 又冒出
+# 另一文件）。收尾做一次全树正则扫尾：任何残留的 getString(R.string.app_source)
+# 形态统一换成字面量常量并打印文件，随后断言零残留。
+_sweep47 = re.compile(r"[\w.]*getString\(\s*(?:com\.github\.tvbox\.osc\.)?R\.string\.app_source\s*\)")
+for _java47 in sorted(pathlib.Path("app/src/main/java").rglob("*.java")):
+    _text47 = _java47.read_text()
+    _new47, _n47 = _sweep47.subn("com.github.tvbox.osc.api.ApiConfig.HMTV_DEFAULT_API_URL", _text47)
+    if _n47:
+        _java47.write_text(_new47)
+        print("v1.0.47 SWEEP: %s app_source reads -> literal default x%d" % (_java47, _n47))
 _app_source_reads47 = []
 for _java47 in pathlib.Path("app/src/main/java").rglob("*.java"):
     for _line47 in _java47.read_text().splitlines():
@@ -9077,6 +9087,7 @@ for _java47 in pathlib.Path("app/src/main/java").rglob("*.java"):
         if _stripped47.startswith("//") or _stripped47.startswith("*"):
             continue
         _app_source_reads47.append("%s: %s" % (_java47, _stripped47))
+        print("v1.0.47 REMAINING app_source read: %s: %s" % (_java47, _stripped47))
 assert not _app_source_reads47, "v1.0.47: code still reads app_source: " + "; ".join(_app_source_reads47)
 
 p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
