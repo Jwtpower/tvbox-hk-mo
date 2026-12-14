@@ -7782,9 +7782,15 @@ def _hmtv47_legal_resource_url(value):
     return all(re.fullmatch(r"[A-Za-z0-9-]+", label or "") for label in labels)
 
 _hmtv47_default_url = "https://cfg.jpower.cc.cd/tvbox-config.json"
+# 2026-12-14 构建 #47 实证真凶：values-zh/strings.xml 的 app_source 是空串，
+# 中文 locale 设备读到的 baked 地址为空，全新安装首启播种坏条目、拉配置报
+# "no colon was found"，手动刷新靠第二次迁移自愈。代码已断开 R.string.app_source，
+# 这里把不合法的资源覆盖直接修复为默认地址（不只断言失败），修完再断言全合法。
 for _strings47 in sorted(pathlib.Path("app/src/main/res").glob("values*/strings.xml")):
     _text47 = _strings47.read_text()
-    for _m47 in re.finditer(r'<string\s+name="app_source"(?:\s[^>]*)?>(.*?)</string>|<string\s+name="app_source"(?:\s[^>]*)?/>', _text47, flags=re.S):
+    _changed47 = False
+    def _fix47(_m47):
+        global _changed47
         _raw47 = _m47.group(1)
         if _raw47 is None:
             _value47 = ""
@@ -7792,12 +7798,23 @@ for _strings47 in sorted(pathlib.Path("app/src/main/res").glob("values*/strings.
             _value47 = re.sub(r"<!\[CDATA\[(.*?)\]\]>", r"\1", _raw47, flags=re.S)
             _value47 = re.sub(r"<[^>]+>", "", _value47)
             _value47 = _html47.unescape(_value47).strip()
+        if _hmtv47_legal_resource_url(_value47):
+            if _value47 != _hmtv47_default_url:
+                print("v1.0.47 WARNING: app_source in %s differs from default (code no longer reads it): %s" % (_strings47, _value47))
+            return _m47.group(0)
+        _changed47 = True
+        print("v1.0.47 REPAIR: illegal app_source override in %s: %r -> default" % (_strings47, _value47))
+        return '<string name="app_source">%s</string>' % _hmtv47_default_url
+    _new47 = re.sub(r'<string\s+name="app_source"(?:\s[^>]*)?>(.*?)</string>|<string\s+name="app_source"(?:\s[^>]*)?/>', _fix47, _text47, flags=re.S)
+    if _changed47:
+        _strings47.write_text(_new47)
+    for _m47 in re.finditer(r'<string\s+name="app_source"(?:\s[^>]*)?>(.*?)</string>|<string\s+name="app_source"(?:\s[^>]*)?/>', _strings47.read_text(), flags=re.S):
+        _raw47 = _m47.group(1)
+        _value47 = "" if _raw47 is None else _html47.unescape(re.sub(r"<[^>]+>", "", re.sub(r"<!\[CDATA\[(.*?)\]\]>", r"\1", _raw47, flags=re.S))).strip()
         assert _hmtv47_legal_resource_url(_value47), (
-            "v1.0.47: illegal app_source override in %s: %r" % (_strings47, _value47)
+            "v1.0.47: illegal app_source override remains in %s: %r" % (_strings47, _value47)
         )
-        if _value47 != _hmtv47_default_url:
-            print("v1.0.47 WARNING: app_source in %s differs from default (code no longer reads it): %s" % (_strings47, _value47))
-print("v1.0.47: app_source resource overrides legal")
+print("v1.0.47: app_source resource overrides legal (repaired if needed)")
 
 # ---------- 1. ApiConfig：地址闸门 + 集中存储决策 ----------
 # 锚点：v1.0.32 C1 的字面量常量 + v1.0.33 D1 的 sLastConfigLiveUrl 字段。
