@@ -1,9 +1,9 @@
 {
-  "generated_at": "2026-12-13T15:27:35.071187+00:00",
+  "generated_at": "2026-12-14T16:48:13.841297+00:00",
   "upstream_total": 196,
   "hkmo_raw": 116,
   "hkmo_dedup": 87,
-  "ok": 33,
+  "ok": 31,
   "final_channels": 22,
   "final_entries": 28,
   "channels": [
@@ -329,7 +329,7 @@
       "name": "港台電視32",
       "url": "http://45.192.97.170:8880/play/1203.m3u8",
       "src": "sammy0101",
-      "reason": "not-m3u8"
+      "reason": "no-res-info"
     },
     {
       "name": "Now新聞台",
@@ -398,6 +398,12 @@
       "reason": "no-res-info"
     },
     {
+      "name": "华丽翡翠台",
+      "url": "http://php.jdshipin.com/TVOD/iptv.php?id=huali2",
+      "src": "anoko1122",
+      "reason": "err:HTTPError:HTTP Error 404: Not Found"
+    },
+    {
       "name": "千禧经典",
       "url": "http://php.jdshipin.com:8880/smt.php?id=Tvbclassic",
       "src": "anoko1122",
@@ -430,6 +436,12 @@
     {
       "name": "TVB星河",
       "url": "http://r.jdshipin.com/sXuuD",
+      "src": "anoko1122",
+      "reason": "err:HTTPError:HTTP Error 404: Not Found"
+    },
+    {
+      "name": "TVB星河",
+      "url": "http://r.jdshipin.com/Voac4",
       "src": "anoko1122",
       "reason": "err:HTTPError:HTTP Error 404: Not Found"
     },
