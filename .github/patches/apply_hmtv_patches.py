@@ -8413,6 +8413,12 @@ t = _rep47(t, old, new, "ConfigManager default entry heal condition")
 old = '        ConfigBean bean = new ConfigBean("默认配置", legacyApi.trim());'
 new = '        ConfigBean bean = new ConfigBean("默认配置", com.github.tvbox.osc.api.ApiConfig.normalizeConfigUrl(legacyApi, true, "seed-default").url); // HMTV v1.0.47: 播种地址先过闸门，空/坏值退回默认'
 t = _rep47(t, old, new, "ConfigManager seed gate")
+# 锚点：上游 migrateFromLegacy 播种行（2026-12-14 构建 #48 收尾断言抓到漏网：
+# 这一行没换，zh locale 下 Hawk 为空时 legacyApi 读到空 app_source 直接 return，
+# 默认条目根本播种不出来）。改读字面量常量，播种永不为空。
+old = '        String legacyApi = Hawk.get(HawkConfig.API_URL, App.getInstance().getString(R.string.app_source));'
+new = '        String legacyApi = Hawk.get(HawkConfig.API_URL, com.github.tvbox.osc.api.ApiConfig.HMTV_DEFAULT_API_URL); // HMTV v1.0.47: 播种默认地址只认字面量常量，断开 strings.xml'
+t = _rep47(t, old, new, "ConfigManager migrateFromLegacy legacyApi literal")
 # 锚点：v1.0.25 migrateLegacyHomeConfig 的 cfgUrl 字面量。
 old = '        String cfgUrl = "https://cfg.jpower.cc.cd/tvbox-config.json";'
 new = '        String cfgUrl = com.github.tvbox.osc.api.ApiConfig.HMTV_DEFAULT_API_URL; // HMTV v1.0.47: 默认地址单一事实来源'
