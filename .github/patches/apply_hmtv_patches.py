@@ -9071,7 +9071,9 @@ print("HomeActivity: config error dialog with restore default (v1.0.47)")
 # 逐文件打补丁容易漏网（构建 #48 漏 migrateFromLegacy 播种行、#49 又冒出
 # 另一文件）。收尾做一次全树正则扫尾：任何残留的 getString(R.string.app_source)
 # 形态统一换成字面量常量并打印文件，随后断言零残留。
-_sweep47 = re.compile(r"[\w.]*getString\(\s*(?:com\.github\.tvbox\.osc\.)?R\.string\.app_source\s*\)")
+# 注意接收者链：HomeActivity.getRes().getString(...) / App.getInstance().getString(...)
+# 必须整链吃掉，只换 .getString(...) 会留下 getRes()常量 的语法错误（构建 #50）。
+_sweep47 = re.compile(r"(?:[\w]+\s*(?:\([^()]*\))?\s*\.\s*)*getString\(\s*(?:com\.github\.tvbox\.osc\.)?R\.string\.app_source\s*\)")
 for _java47 in sorted(pathlib.Path("app/src/main/java").rglob("*.java")):
     _text47 = _java47.read_text()
     _new47, _n47 = _sweep47.subn("com.github.tvbox.osc.api.ApiConfig.HMTV_DEFAULT_API_URL", _text47)
