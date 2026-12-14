@@ -8306,7 +8306,9 @@ write(p, t)
 print("ApiConfig: fetchConfig strict gate + normalization fix (v1.0.47)")
 
 # ---------- 5. ApiConfig 诊断：脱敏去 query + 记录 raw/来源/分支/规范化 ----------
-# 锚点：v1.0.33 D4a 的 redactDiagUrl 方法（正则整段替换，避开注释措辞差异）。
+# 锚点：v1.0.33 D4a 的 redactDiagUrl 方法。只替换该方法本身：v1.0.34 的
+# writeLiveDiag/countLiveChannels 就插在它与 writeConfigDiag 之间，正则若
+# 跨到 writeConfigDiag 会把两个 helper 一起吞掉（构建 #51 编译失败实证）。
 p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
 t = read(p)
 new = r'''    // HMTV v1.0.47: 诊断/错误地址脱敏。query 参数与 ;pk; 密钥一律去掉，
@@ -8322,9 +8324,11 @@ new = r'''    // HMTV v1.0.47: 诊断/错误地址脱敏。query 参数与 ;pk; 
         if (f >= 0) out = out.substring(0, f);
         return out;
     }
-    private void writeConfigDiag(String resolvedUrl, String outcome) {'''
-t = _resub47(t, r"    private static String redactDiagUrl\(String u\) \{.*?\n    \}\n    private void writeConfigDiag\(String resolvedUrl, String outcome\) \{",
+'''
+t = _resub47(t, r"    private static String redactDiagUrl\(String u\) \{.*?\n    \}\n",
              new, "ApiConfig redactDiagUrl")
+assert "private static void writeLiveDiag(String detail)" in t, "v1.0.47: writeLiveDiag helper lost"
+assert "private static int countLiveChannels()" in t, "v1.0.47: countLiveChannels helper lost"
 # 锚点：v1.0.33 D4c 的诊断行拼接段。
 old = "\n".join([
     '            String line = "HMTV-config-diag " + new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(new java.util.Date())',
