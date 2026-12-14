@@ -7713,3 +7713,1360 @@ for _f in [
 pathlib.Path("app/src/main/java/com/github/tvbox/osc/util/thunder").rmdir()
 print("v1.0.46: util/thunder/ dir removed")
 print("v1.0.46 patch OK")
+
+# ================= HMTV v1.0.47 (2026-12-14) =================
+# 故障：1.0.46 全新安装首启弹窗“拉取配置失败 / Expected URL scheme
+# 'http' or 'https' but no colon was found”，手动刷新后正常；设置页
+# “配置源”行点了无效（遥控无焦点、异常被吞、保存不重拉）。
+# 修法范围（已定死，不扩缩）：
+#   1) 默认地址单一事实来源：只认 ApiConfig.HMTV_DEFAULT_API_URL 字面量，
+#      代码不再读 strings.xml 的 app_source；资源里若有不合法覆盖，构建失败。
+#   2) 地址合法性闸门集中在 ApiConfig：规范化/校验/自愈/手动保存/恢复默认
+#      都走同一决策，设置页与首页不再各自写存储。
+#   3) 设置页第一行改“配置管理”真入口：可聚焦、可点、显示完整生效地址，
+#      程序化对话框保存/恢复默认后立即重拉；诊断行同样可聚焦。
+#   4) 首启失败弹窗加“恢复默认配置”入口，默认焦点在“重试”。
+#   5) 诊断记录 rawUrl/来源/分支/规范化结果，地址脱敏去掉 query。
+# 明确不做：不加自动重试；不恢复完整 ConfigManageActivity；不改台单/播放/收藏。
+import html as _html47
+
+def _rep47(t, old, new, label):
+    assert t.count(old) == 1, "v1.0.47 anchor not found or not unique: " + label
+    return t.replace(old, new, 1)
+
+def _resub47(t, pattern, new, label):
+    found = re.findall(pattern, t, flags=re.S)
+    assert len(found) == 1, "v1.0.47 regex anchor not found or not unique: " + label
+    return re.sub(pattern, lambda _m: new, t, count=1, flags=re.S)
+
+# ---------- 0. 资源断言：app_source 覆盖值不合法则构建失败 ----------
+# 代码已断开 strings.xml（见下），但 values-zh 等覆盖若留着空值/无 scheme
+# 的坏地址，说明资源层仍有毒源；不静默继续，构建直接失败逼人修资源。
+def _hmtv47_legal_resource_url(value):
+    if value is None:
+        return False
+    v = value.strip()
+    if not v or any(ch.isspace() for ch in v):
+        return False
+    m = re.match(r"^(https?)://([^/?#]+)(?:[/?#].*)?$", v, flags=re.I)
+    if not m:
+        return False
+    authority = m.group(2)
+    if "@" in authority:
+        authority = authority.rsplit("@", 1)[1]
+    if authority.startswith("["):
+        end = authority.find("]")
+        if end <= 1:
+            return False
+        host = authority[1:end]
+        rest = authority[end + 1:]
+        if rest:
+            if not rest.startswith(":") or not rest[1:].isdigit():
+                return False
+            if int(rest[1:]) > 65535:
+                return False
+        return bool(host)
+    if ":" in authority:
+        host, port = authority.rsplit(":", 1)
+        if not port.isdigit() or int(port) > 65535:
+            return False
+    else:
+        host = authority
+    if not host or host.startswith(".") or host.endswith("."):
+        return False
+    if host.lower() == "localhost":
+        return True
+    labels = host.split(".")
+    if len(labels) < 2:
+        return False
+    return all(re.fullmatch(r"[A-Za-z0-9-]+", label or "") for label in labels)
+
+_hmtv47_default_url = "https://cfg.jpower.cc.cd/tvbox-config.json"
+for _strings47 in sorted(pathlib.Path("app/src/main/res").glob("values*/strings.xml")):
+    _text47 = _strings47.read_text()
+    for _m47 in re.finditer(r'<string\s+name="app_source"(?:\s[^>]*)?>(.*?)</string>|<string\s+name="app_source"(?:\s[^>]*)?/>', _text47, flags=re.S):
+        _raw47 = _m47.group(1)
+        if _raw47 is None:
+            _value47 = ""
+        else:
+            _value47 = re.sub(r"<!\[CDATA\[(.*?)\]\]>", r"\1", _raw47, flags=re.S)
+            _value47 = re.sub(r"<[^>]+>", "", _value47)
+            _value47 = _html47.unescape(_value47).strip()
+        assert _hmtv47_legal_resource_url(_value47), (
+            "v1.0.47: illegal app_source override in %s: %r" % (_strings47, _value47)
+        )
+        if _value47 != _hmtv47_default_url:
+            print("v1.0.47 WARNING: app_source in %s differs from default (code no longer reads it): %s" % (_strings47, _value47))
+print("v1.0.47: app_source resource overrides legal")
+
+# ---------- 1. ApiConfig：地址闸门 + 集中存储决策 ----------
+# 锚点：v1.0.32 C1 的字面量常量 + v1.0.33 D1 的 sLastConfigLiveUrl 字段。
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+t = read(p)
+old = "\n".join([
+    '    private static final String HMTV_DEFAULT_API_URL = "https://cfg.jpower.cc.cd/tvbox-config.json";',
+    '    // HMTV v1.0.33 D1: 本次解析出的台单地址(parseJson 里 lives[0].url 的原始',
+    '    // 地址, 未 Base64 包装)。刷新重拉台单时先用它; 占位组扫描/Hawk 只是后备,',
+    '    // 只靠它们找不着地址就直接返回、台单永不重拉。',
+    '    private static volatile String sLastConfigLiveUrl = null;',
+])
+new = r'''    // HMTV v1.0.47: 默认配置地址单一事实来源。所有播种/迁移/显示/恢复默认
+    // 都读这个字面量，彻底断开 strings.xml，避免语言资源覆盖把空值或无
+    // scheme 的坏地址带进首启。字面量不依赖 Resources/Hawk/生命周期。
+    public static final String HMTV_DEFAULT_API_URL = "https://cfg.jpower.cc.cd/tvbox-config.json";
+    // HMTV v1.0.33 D1: 本次解析出的台单地址(parseJson 里 lives[0].url 的原始
+    // 地址, 未 Base64 包装)。刷新重拉台单时先用它; 占位组扫描/Hawk 只是后备,
+    // 只靠它们找不着地址就直接返回、台单永不重拉。
+    private static volatile String sLastConfigLiveUrl = null;
+
+    // HMTV v1.0.47: 地址闸门决策结果。valid=false 只发生在手动配置不合法时，
+    // 此时 url 为 null，调用方必须拒绝保存并保留原生效配置，不得覆盖。
+    public static final class ConfigUrlDecision {
+        public final boolean valid;
+        public final String url;
+        public final String rawUrl;
+        public final String source;
+        public final String branch;
+
+        public ConfigUrlDecision(boolean valid, String url, String rawUrl, String source, String branch) {
+            this.valid = valid;
+            this.url = url;
+            this.rawUrl = rawUrl == null ? "" : rawUrl;
+            this.source = source == null || source.isEmpty() ? "unknown" : source;
+            this.branch = branch == null || branch.isEmpty() ? "unknown" : branch;
+        }
+    }
+
+    private static volatile String sLastConfigRawUrl = "";
+    private static volatile String sLastConfigSource = "unknown";
+    private static volatile String sLastConfigBranch = "unknown";
+    private static volatile String sLastConfigNormalizedUrl = HMTV_DEFAULT_API_URL;
+
+    private static void rememberConfigDecision(ConfigUrlDecision decision) {
+        if (decision == null) return;
+        sLastConfigRawUrl = decision.rawUrl;
+        sLastConfigSource = decision.source;
+        sLastConfigBranch = decision.branch;
+        sLastConfigNormalizedUrl = decision.valid && decision.url != null ? decision.url : HMTV_DEFAULT_API_URL;
+    }
+
+    // HMTV v1.0.47: 统一规范化/校验。defaultSource=true 表示默认配置来源，
+    // 不合法时退回默认地址供调用方自愈；手动来源不合法则拒绝（valid=false）。
+    // clan:// 与 ;pk; 保持上游既有解析路径，闸门只管普通地址，不原样送 OkHttp。
+    public static ConfigUrlDecision normalizeConfigUrl(String rawUrl, boolean defaultSource, String source) {
+        String raw = rawUrl == null ? "" : rawUrl.trim();
+        String src = source == null || source.isEmpty() ? "unknown" : source;
+        if (raw.isEmpty()) {
+            return new ConfigUrlDecision(true, HMTV_DEFAULT_API_URL, raw, src, "empty-default");
+        }
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (Character.isWhitespace(c) || Character.isISOControl(c)) {
+                return new ConfigUrlDecision(defaultSource, defaultSource ? HMTV_DEFAULT_API_URL : null, raw, src, "invalid-whitespace");
+            }
+        }
+        String lower = raw.toLowerCase(java.util.Locale.US);
+        if (lower.startsWith("clan://")) {
+            if (raw.length() > "clan://".length()) {
+                return new ConfigUrlDecision(true, raw, raw, src, "legacy-clan");
+            }
+            return new ConfigUrlDecision(defaultSource, defaultSource ? HMTV_DEFAULT_API_URL : null, raw, src, "invalid-clan");
+        }
+        int pk = raw.indexOf(";pk;");
+        if (pk > 0 && pk + 4 < raw.length()) {
+            return new ConfigUrlDecision(true, raw, raw, src, "legacy-pk");
+        }
+        if (pk == 0) {
+            return new ConfigUrlDecision(defaultSource, defaultSource ? HMTV_DEFAULT_API_URL : null, raw, src, "invalid-pk");
+        }
+        if (lower.startsWith("http://") || lower.startsWith("https://")) {
+            if (isValidHttpConfigUrl(raw)) {
+                return new ConfigUrlDecision(true, raw, raw, src, "http-valid");
+            }
+            return new ConfigUrlDecision(defaultSource, defaultSource ? HMTV_DEFAULT_API_URL : null, raw, src, "invalid-http");
+        }
+        if (raw.contains("://") || lower.equals("http") || lower.equals("https")
+                || lower.startsWith("http:") || lower.startsWith("https:")) {
+            return new ConfigUrlDecision(defaultSource, defaultSource ? HMTV_DEFAULT_API_URL : null, raw, src, "invalid-scheme");
+        }
+        int colon = raw.indexOf(':');
+        int slash = raw.indexOf('/');
+        if (colon > 0 && (slash < 0 || colon < slash)) {
+            String afterColon = raw.substring(colon + 1);
+            if (afterColon.isEmpty() || !Character.isDigit(afterColon.charAt(0))) {
+                return new ConfigUrlDecision(defaultSource, defaultSource ? HMTV_DEFAULT_API_URL : null, raw, src, "invalid-scheme");
+            }
+        }
+        String candidate = raw.startsWith("//") ? "https:" + raw : "https://" + raw;
+        if (isValidHttpConfigUrl(candidate)) {
+            return new ConfigUrlDecision(true, candidate, raw, src, "scheme-added");
+        }
+        return new ConfigUrlDecision(defaultSource, defaultSource ? HMTV_DEFAULT_API_URL : null, raw, src, "invalid-host");
+    }
+
+    private static boolean isValidHttpConfigUrl(String value) {
+        try {
+            java.net.URI uri = new java.net.URI(value);
+            String scheme = uri.getScheme();
+            if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) return false;
+            String host = uri.getHost();
+            if (host == null || host.isEmpty()) return false;
+            int port = uri.getPort();
+            if (port < -1 || port > 65535) return false;
+            return isValidConfigHost(host, true);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean isValidConfigHost(String host, boolean allowSingleLabel) {
+        if (host == null || host.isEmpty()) return false;
+        if ("localhost".equalsIgnoreCase(host)) return true;
+        if (host.contains(":")) return true;
+        if (host.startsWith(".") || host.endsWith(".")) return false;
+        String[] labels = host.split("\\.");
+        if (!allowSingleLabel && labels.length < 2) return false;
+        boolean allNumeric = true;
+        for (String label : labels) {
+            if (label == null || label.isEmpty() || label.startsWith("-") || label.endsWith("-")) return false;
+            if (!label.matches("[A-Za-z0-9-]+")) return false;
+            for (int i = 0; i < label.length(); i++) {
+                if (!Character.isDigit(label.charAt(i))) allNumeric = false;
+            }
+        }
+        if (allNumeric) {
+            if (labels.length != 4) return false;
+            for (String label : labels) {
+                try {
+                    if (Integer.parseInt(label) > 255) return false;
+                } catch (Throwable ignored) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    // HMTV v1.0.47: 错误信息/诊断用的脱敏地址，去掉 query 参数与 ;pk; 密钥。
+    public static String redactConfigUrlForDisplay(String url) {
+        String out = redactDiagUrl(url);
+        return out == null ? "" : out;
+    }
+
+    public static String getLastConfigDiagSummary() {
+        return "原始地址：" + redactConfigUrlForDisplay(sLastConfigRawUrl)
+                + "\n来源：" + sLastConfigSource
+                + "\n处理：" + sLastConfigBranch
+                + "\n生效地址：" + redactConfigUrlForDisplay(sLastConfigNormalizedUrl);
+    }
+
+    // HMTV v1.0.47: 设置页/首页点击异常也要留诊断，不静默吞掉。
+    public static void noteConfigDiag(String outcome) {
+        try {
+            get().writeConfigDiag(sLastConfigNormalizedUrl, outcome == null ? "note" : outcome);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static java.util.List<ConfigBean> safeEnabledConfigs() {
+        try {
+            java.util.List<ConfigBean> enabled = ConfigManager.getEnabledConfigs();
+            return enabled == null ? new java.util.ArrayList<ConfigBean>() : enabled;
+        } catch (Throwable ignored) {
+            return new java.util.ArrayList<ConfigBean>();
+        }
+    }
+
+    private static String safeHawkApiUrl() {
+        try {
+            return Hawk.get(HawkConfig.API_URL, (String) null);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static void syncHawkConfigUrl(String url) {
+        try {
+            Hawk.put(HawkConfig.API_URL, url);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static ConfigBean findConfigInList(java.util.List<ConfigBean> configs, ConfigBean wanted) {
+        if (configs == null || wanted == null) return null;
+        if (wanted.id != null && !wanted.id.isEmpty()) {
+            for (ConfigBean cb : configs) {
+                if (cb != null && wanted.id.equals(cb.id)) return cb;
+            }
+        }
+        for (ConfigBean cb : configs) {
+            if (cb == null) continue;
+            boolean sameName = wanted.name == null ? cb.name == null : wanted.name.equals(cb.name);
+            boolean sameUrl = wanted.apiUrl == null ? cb.apiUrl == null : wanted.apiUrl.equals(cb.apiUrl);
+            if (sameName && sameUrl) return cb;
+        }
+        return null;
+    }
+
+    // HMTV v1.0.47: 自愈时同步写回配置条目，避免请求地址与设置页显示分裂。
+    private static void healConfigEntry(ConfigBean enabled, String url, boolean renameDefault) {
+        try {
+            java.util.List<ConfigBean> configs = ConfigManager.getConfigs();
+            if (configs == null) configs = new java.util.ArrayList<ConfigBean>();
+            ConfigBean target = findConfigInList(configs, enabled);
+            if (target == null) {
+                if (!configs.isEmpty()) return;
+                target = new ConfigBean("默认配置", url);
+                configs.add(target);
+                try {
+                    if (target.id != null && !target.id.isEmpty()) ConfigManager.setHomeConfigId(target.id);
+                } catch (Throwable ignored) {
+                }
+            }
+            target.apiUrl = url;
+            target.enabled = true;
+            if (renameDefault) target.name = "默认配置";
+            ConfigManager.saveConfigs(configs);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void healDefaultConfigEntryIfPresent(String url) {
+        try {
+            java.util.List<ConfigBean> configs = ConfigManager.getConfigs();
+            if (configs == null) configs = new java.util.ArrayList<ConfigBean>();
+            ConfigBean target = null;
+            for (ConfigBean cb : configs) {
+                if (cb != null && "默认配置".equals(cb.name)) {
+                    target = cb;
+                    break;
+                }
+            }
+            if (target == null) {
+                if (!configs.isEmpty()) return;
+                target = new ConfigBean("默认配置", url);
+                target.enabled = true;
+                configs.add(target);
+                try {
+                    if (target.id != null && !target.id.isEmpty()) ConfigManager.setHomeConfigId(target.id);
+                } catch (Throwable ignored) {
+                }
+            }
+            target.apiUrl = url;
+            ConfigManager.saveConfigs(configs);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void storeEffectiveConfigUrl(String url, boolean defaultName) {
+        java.util.List<ConfigBean> configs = ConfigManager.getConfigs();
+        if (configs == null) configs = new java.util.ArrayList<ConfigBean>();
+        ConfigBean target = null;
+        String homeId = ConfigManager.getHomeConfigId();
+        if (homeId != null && !homeId.isEmpty()) {
+            for (ConfigBean cb : configs) {
+                if (cb != null && homeId.equals(cb.id)) {
+                    target = cb;
+                    break;
+                }
+            }
+        }
+        if (target == null) {
+            for (ConfigBean cb : configs) {
+                if (cb != null && cb.enabled) {
+                    target = cb;
+                    break;
+                }
+            }
+        }
+        if (target == null) {
+            target = new ConfigBean(defaultName ? "默认配置" : "手动配置", url);
+            configs.add(target);
+        }
+        target.apiUrl = url;
+        target.enabled = true;
+        if (defaultName) {
+            target.name = "默认配置";
+        } else if ("默认配置".equals(target.name)) {
+            target.name = "手动配置";
+        }
+        if (target.id != null && !target.id.isEmpty()) {
+            ConfigManager.setHomeConfigId(target.id);
+        }
+        ConfigManager.saveConfigs(configs);
+        Hawk.put(HawkConfig.API_URL, url);
+    }
+
+    // HMTV v1.0.47: 手动保存集中走闸门。不合法拒绝且不写任何存储，保留原配置。
+    public static ConfigUrlDecision applyManualConfigUrl(String rawUrl) {
+        ConfigUrlDecision decision = normalizeConfigUrl(rawUrl, false, "manual-input");
+        rememberConfigDecision(decision);
+        if (!decision.valid) return decision;
+        storeEffectiveConfigUrl(decision.url, HMTV_DEFAULT_API_URL.equals(decision.url));
+        return decision;
+    }
+
+    // HMTV v1.0.47: 一键恢复默认，写默认地址并同步 Hawk/条目，调用方随即重拉。
+    public static ConfigUrlDecision restoreDefaultConfigUrl() {
+        ConfigUrlDecision decision = new ConfigUrlDecision(true, HMTV_DEFAULT_API_URL, HMTV_DEFAULT_API_URL, "restore-default", "restore-default");
+        rememberConfigDecision(decision);
+        storeEffectiveConfigUrl(HMTV_DEFAULT_API_URL, true);
+        return decision;
+    }
+
+    public static String getEffectiveConfigUrl() {
+        return get().resolveApiUrl();
+    }
+
+    // HMTV v1.0.47: 单/多配置分支之前先把每条启用配置过同一闸门。默认配置
+    // 不合法/无 scheme 就地自愈；手动配置只规范化合法地址，不合法保留原条目
+    // 不覆盖，后续 fetchConfig 最终校验会拒绝发请求并报原始坏值。
+    private void normalizeEnabledConfigUrlsForLoad() {
+        try {
+            java.util.List<ConfigBean> configs = ConfigManager.getConfigs();
+            if (configs == null || configs.isEmpty()) return;
+            boolean changed = false;
+            for (ConfigBean cb : configs) {
+                if (cb == null || !cb.enabled) continue;
+                boolean defaultSource = "默认配置".equals(cb.name);
+                ConfigUrlDecision decision = normalizeConfigUrl(cb.apiUrl, defaultSource,
+                        defaultSource ? "enabled-default" : "enabled-manual");
+                rememberConfigDecision(decision);
+                if (decision.valid) {
+                    if (!decision.url.equals(cb.apiUrl)) {
+                        cb.apiUrl = decision.url;
+                        if (defaultSource) cb.name = "默认配置";
+                        changed = true;
+                        writeConfigDiag(decision.url, "config-url-normalized");
+                    }
+                } else {
+                    writeConfigDiag(decision.rawUrl, "config-url-invalid-manual");
+                }
+            }
+            if (changed) ConfigManager.saveConfigs(configs);
+        } catch (Throwable th) {
+            try {
+                writeConfigDiag(sLastConfigNormalizedUrl, "config-url-precheck-failed");
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+'''
+t = _rep47(t, old, new, "ApiConfig default constant + config url gate")
+write(p, t)
+print("ApiConfig: config url gate + centralized storage (v1.0.47)")
+
+# ---------- 2. ApiConfig.resolveApiUrl：改用闸门，不再只防空 ----------
+# 锚点：v1.0.32 C1 的 resolveApiUrl + v1.0.33 D3 的 Hawk 自愈段。
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+t = read(p)
+old = "\n".join([
+    '    private String resolveApiUrl() {',
+    '        String apiUrl = Hawk.get(HawkConfig.API_URL, HMTV_DEFAULT_API_URL);',
+    '        List<ConfigBean> enabledConfigs = ConfigManager.getEnabledConfigs();',
+    '        if (!enabledConfigs.isEmpty()) {',
+    '            String cfgApi = enabledConfigs.get(0).apiUrl;',
+    '            if (cfgApi != null && !cfgApi.trim().isEmpty()) {',
+    '                apiUrl = cfgApi.trim();',
+    '            }',
+    '        }',
+    '        if (apiUrl == null || apiUrl.trim().isEmpty()) {',
+    '            apiUrl = HMTV_DEFAULT_API_URL;',
+    '            // HMTV v1.0.33 D3: 状态自愈 —— 空地址回写进 Hawk, 洗掉毒化的 ""。',
+    '            // 否则 Hawk.API_URL 永久是 "", 设置框预填空白、直读 Hawk 的代码仍拿空串。',
+    '            try { Hawk.put(HawkConfig.API_URL, HMTV_DEFAULT_API_URL); } catch (Throwable ignored) {}',
+    '        }',
+    '        return apiUrl;',
+    '    }',
+])
+new = r'''    // HMTV v1.0.47: 生效地址只从闸门出。启用首条优先；默认配置不合法自愈
+    // Hawk 与条目；手动配置不合法不覆盖原条目，退回 Hawk/默认地址发请求，
+    // 设置页显示的也是这个返回值，不许请求与显示静默分裂。
+    public String resolveApiUrl() {
+        java.util.List<ConfigBean> enabledConfigs = safeEnabledConfigs();
+        if (!enabledConfigs.isEmpty() && enabledConfigs.get(0) != null) {
+            ConfigBean first = enabledConfigs.get(0);
+            boolean defaultSource = "默认配置".equals(first.name);
+            ConfigUrlDecision decision = normalizeConfigUrl(first.apiUrl, defaultSource,
+                    defaultSource ? "enabled-default" : "enabled-manual");
+            rememberConfigDecision(decision);
+            if (decision.valid) {
+                boolean wasEmpty = first.apiUrl == null || first.apiUrl.trim().isEmpty();
+                if (!decision.url.equals(first.apiUrl)) {
+                    healConfigEntry(first, decision.url, wasEmpty);
+                }
+                syncHawkConfigUrl(decision.url);
+                return decision.url;
+            }
+            String hawkRaw = safeHawkApiUrl();
+            ConfigUrlDecision hawkDecision = normalizeConfigUrl(hawkRaw, false, "hawk-fallback");
+            if (hawkDecision.valid && hawkRaw != null && !hawkRaw.trim().isEmpty()) {
+                ConfigUrlDecision fallback = new ConfigUrlDecision(true, hawkDecision.url,
+                        decision.rawUrl, decision.source, "manual-invalid-fallback-hawk");
+                rememberConfigDecision(fallback);
+                syncHawkConfigUrl(fallback.url);
+                return fallback.url;
+            }
+            ConfigUrlDecision fallback = new ConfigUrlDecision(true, HMTV_DEFAULT_API_URL,
+                    decision.rawUrl, decision.source, "manual-invalid-fallback-default");
+            rememberConfigDecision(fallback);
+            syncHawkConfigUrl(HMTV_DEFAULT_API_URL);
+            return HMTV_DEFAULT_API_URL;
+        }
+        String hawkRaw = safeHawkApiUrl();
+        ConfigUrlDecision decision = normalizeConfigUrl(hawkRaw, true, "hawk");
+        rememberConfigDecision(decision);
+        healDefaultConfigEntryIfPresent(decision.url);
+        syncHawkConfigUrl(decision.url);
+        return decision.url;
+    }'''
+t = _rep47(t, old, new, "ApiConfig resolveApiUrl gate")
+write(p, t)
+print("ApiConfig: resolveApiUrl uses gate (v1.0.47)")
+
+# ---------- 3. ApiConfig.loadConfig：分支前预检 + 纵深闸门 ----------
+# 锚点：v1.0.25 插入的 migrateLegacyHomeConfig 调用（单/多分支之前）。
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+t = read(p)
+old = "\n".join([
+    '        ConfigManager.migrateFromLegacy();',
+    '        ConfigManager.migrateLegacyHomeConfig();',
+])
+new = "\n".join([
+    '        ConfigManager.migrateFromLegacy();',
+    '        ConfigManager.migrateLegacyHomeConfig();',
+    '        // HMTV v1.0.47: 单/多配置分支之前，每条启用配置先过同一闸门。',
+    '        normalizeEnabledConfigUrlsForLoad();',
+])
+t = _rep47(t, old, new, "ApiConfig loadConfig precheck")
+# 锚点：v1.0.32 C2 的 loadConfig 纵深兜底段。
+old = "\n".join([
+    '        // Embedded Source : Update in Strings.xml if required',
+    '        String apiUrl = resolveApiUrl();',
+    '        // HMTV v1.0.32: 纵深兜底。resolveApiUrl 已保证不返回空；此处若仍为空（任何',
+    '        // 意外路径），直接用内嵌字面量地址，绝不报“源地址为空”。该错误至此不可达。',
+    '        if (apiUrl == null || apiUrl.trim().isEmpty()) {',
+    '            apiUrl = HMTV_DEFAULT_API_URL;',
+    '        }',
+    '        writeConfigDiag(apiUrl, "loadConfig-start");',
+])
+new = "\n".join([
+    '        // Embedded Source : Update in Strings.xml if required',
+    '        String apiUrl = resolveApiUrl();',
+    '        // HMTV v1.0.47: 纵深闸门。resolveApiUrl 已保证合法；此处再验一次，',
+    '        // 任何意外路径拿到不合法地址都退回默认，绝不把坏地址送进 OkHttp。',
+    '        ConfigUrlDecision loadGate = normalizeConfigUrl(apiUrl, true, "loadConfig");',
+    '        rememberConfigDecision(loadGate);',
+    '        apiUrl = loadGate.valid ? loadGate.url : HMTV_DEFAULT_API_URL;',
+    '        writeConfigDiag(apiUrl, "loadConfig-start");',
+])
+t = _rep47(t, old, new, "ApiConfig loadConfig gate")
+write(p, t)
+print("ApiConfig: loadConfig precheck + gate (v1.0.47)")
+
+# ---------- 4. ApiConfig.fetchConfig：发请求前最终严格校验 + 修归一化 bug ----------
+# 锚点：v1.0.15 3b 生成的 fetchConfig 签名；归一化 bug 行同出 3b。
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+t = read(p)
+old = '    private void fetchConfig(final String apiUrl, final boolean useCache, final LoadConfigCallback callback) {'
+new = "\n".join([
+    '    private void fetchConfig(final String apiUrl, final boolean useCache, final LoadConfigCallback callback) {',
+    '        // HMTV v1.0.47: 发请求前最终严格校验。不合法或未规范化的普通地址',
+    '        // 不发请求、不读缓存，直接回调错误并带原始坏值（脱敏去掉 query）。',
+    '        ConfigUrlDecision fetchGate = normalizeConfigUrl(apiUrl, false, "fetchConfig");',
+    '        rememberConfigDecision(fetchGate);',
+    '        if (!fetchGate.valid || fetchGate.url == null || !fetchGate.url.equals(apiUrl)) {',
+    '            writeConfigDiag(apiUrl, "invalid-config-url");',
+    '            callback.error("拉取配置失败\\n配置地址不合法：" + redactConfigUrlForDisplay(apiUrl));',
+    '            return;',
+    '        }',
+])
+t = _rep47(t, old, new, "ApiConfig fetchConfig strict gate")
+old = '            configUrl = "http://" + configUrl;'
+new = '            configUrl = "http://" + fetchUrl; // HMTV v1.0.47: 修归一化 bug，原代码拼的是空的 configUrl 本身'
+t = _rep47(t, old, new, "ApiConfig fetchConfig normalization bug")
+write(p, t)
+print("ApiConfig: fetchConfig strict gate + normalization fix (v1.0.47)")
+
+# ---------- 5. ApiConfig 诊断：脱敏去 query + 记录 raw/来源/分支/规范化 ----------
+# 锚点：v1.0.33 D4a 的 redactDiagUrl 方法（正则整段替换，避开注释措辞差异）。
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+t = read(p)
+new = r'''    // HMTV v1.0.47: 诊断/错误地址脱敏。query 参数与 ;pk; 密钥一律去掉，
+    // 只留 scheme/host/path，避免 token 写进诊断文件或弹窗。
+    private static String redactDiagUrl(String u) {
+        if (u == null) return null;
+        String out = u.trim();
+        int pk = out.indexOf(";pk;");
+        if (pk >= 0) out = out.substring(0, pk) + ";pk;***";
+        int q = out.indexOf('?');
+        if (q >= 0) out = out.substring(0, q);
+        int f = out.indexOf('#');
+        if (f >= 0) out = out.substring(0, f);
+        return out;
+    }
+    private void writeConfigDiag(String resolvedUrl, String outcome) {'''
+t = _resub47(t, r"    private static String redactDiagUrl\(String u\) \{.*?\n    \}\n    private void writeConfigDiag\(String resolvedUrl, String outcome\) \{",
+             new, "ApiConfig redactDiagUrl")
+# 锚点：v1.0.33 D4c 的诊断行拼接段。
+old = "\n".join([
+    '            String line = "HMTV-config-diag " + new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(new java.util.Date())',
+    '                    + " resolved=" + (resolvedUrl == null || resolvedUrl.isEmpty() ? "EMPTY" : redactDiagUrl(resolvedUrl))',
+    '                    + " hawk_api_url=" + redactDiagUrl(rawHawk)',
+    '                    + " " + cfgInfo',
+    '                    + " outcome=" + outcome;',
+])
+new = "\n".join([
+    '            String line = "HMTV-config-diag " + new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(new java.util.Date())',
+    '                    + " resolved=" + (resolvedUrl == null || resolvedUrl.isEmpty() ? "EMPTY" : redactDiagUrl(resolvedUrl))',
+    '                    + " hawk_api_url=" + redactDiagUrl(rawHawk)',
+    '                    + " " + cfgInfo',
+    '                    + " raw_url=" + redactDiagUrl(sLastConfigRawUrl)',
+    '                    + " source=" + sLastConfigSource',
+    '                    + " branch=" + sLastConfigBranch',
+    '                    + " normalized=" + redactDiagUrl(sLastConfigNormalizedUrl)',
+    '                    + " outcome=" + outcome;',
+])
+t = _rep47(t, old, new, "ApiConfig writeConfigDiag gate fields")
+write(p, t)
+print("ApiConfig: diag redaction + gate fields (v1.0.47)")
+
+# ---------- 6. ApiConfig 镜像首位 + 配置源 host 显示改读生效地址 ----------
+# 锚点：v1.0.17 4a 的 CONFIG_MIRRORS 首行；v1.0.29 D0 的 getConfigSourceHost。
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+t = read(p)
+old = '            {"https://cfg.jpower.cc.cd/tvbox-config.json", "https://cfg.jpower.cc.cd/", "Cloudflare"},'
+new = '            {HMTV_DEFAULT_API_URL, "https://cfg.jpower.cc.cd/", "Cloudflare"},'
+t = _rep47(t, old, new, "ApiConfig CONFIG_MIRRORS default literal")
+old = "\n".join([
+    '    // HMTV v1.0.29 (设置页 D): 配置源展示用 —— 最近一次成功同步的线路 host,',
+    '    // 无同步记录时取首选线路; 读 CONFIG_MIRRORS 表实值, 不写死。',
+    '    public static String getConfigSourceHost() {',
+    '        try {',
+    '            String label = com.orhanobut.hawk.Hawk.get(com.github.tvbox.osc.util.HawkConfig.CONFIG_SYNC_SOURCE, "");',
+    '            if (label != null && !label.isEmpty()) {',
+    '                for (String[] m : CONFIG_MIRRORS) {',
+    '                    if (label.equals(m[2])) {',
+    '                        String host = android.net.Uri.parse(m[0]).getHost();',
+    '                        if (host != null && !host.isEmpty()) return host;',
+    '                    }',
+    '                }',
+    '            }',
+    '        } catch (Throwable th) { }',
+    '        try {',
+    '            if (CONFIG_MIRRORS.length > 0) {',
+    '                String host = android.net.Uri.parse(CONFIG_MIRRORS[0][0]).getHost();',
+    '                if (host != null && !host.isEmpty()) return host;',
+    '            }',
+    '        } catch (Throwable th) { }',
+    '        return "";',
+    '    }',
+])
+new = "\n".join([
+    '    // HMTV v1.0.47: 配置源 host 展示改读当前生效地址，与实际请求同一来源，',
+    '    // 不再按最近同步线路猜，避免显示与请求分裂。',
+    '    public static String getConfigSourceHost() {',
+    '        try {',
+    '            String host = android.net.Uri.parse(getEffectiveConfigUrl()).getHost();',
+    '            if (host != null && !host.isEmpty()) return host;',
+    '        } catch (Throwable th) { }',
+    '        try {',
+    '            String host = android.net.Uri.parse(HMTV_DEFAULT_API_URL).getHost();',
+    '            if (host != null && !host.isEmpty()) return host;',
+    '        } catch (Throwable th) { }',
+    '        return "";',
+    '    }',
+])
+t = _rep47(t, old, new, "ApiConfig getConfigSourceHost effective url")
+write(p, t)
+print("ApiConfig: mirror default + source host from effective url (v1.0.47)")
+
+# ---------- 7. ConfigManager：播种/迁移/sync 全部改读常量并过闸门 ----------
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/util/ConfigManager.java")
+t = read(p)
+# 锚点：v1.0.15 播种迁移里读 strings.xml 的 baked 行。
+old = '            String baked = App.getInstance().getString(R.string.app_source);'
+new = '            String baked = com.github.tvbox.osc.api.ApiConfig.HMTV_DEFAULT_API_URL; // HMTV v1.0.47: 默认地址只认字面量常量，断开 strings.xml'
+t = _rep47(t, old, new, "ConfigManager migrateFromLegacy baked literal")
+# 锚点：v1.0.15 默认配置条目回钉条件。空/不合法的默认条目也要自愈，不能跳过。
+old = '                if ("\\u9ed8\\u8ba4\\u914d\\u7f6e".equals(cb.name) && cb.apiUrl != null && !cb.apiUrl.trim().isEmpty() && !cb.apiUrl.trim().equals(baked)) {'
+new = '                if ("\\u9ed8\\u8ba4\\u914d\\u7f6e".equals(cb.name) && (cb.apiUrl == null || !cb.apiUrl.trim().equals(baked))) { // HMTV v1.0.47: 默认条目空/坏地址一并自愈到默认'
+t = _rep47(t, old, new, "ConfigManager default entry heal condition")
+# 锚点：上游播种行（v1.0.25 迁移锚点证实）。legacyApi 先过闸门再播种。
+old = '        ConfigBean bean = new ConfigBean("默认配置", legacyApi.trim());'
+new = '        ConfigBean bean = new ConfigBean("默认配置", com.github.tvbox.osc.api.ApiConfig.normalizeConfigUrl(legacyApi, true, "seed-default").url); // HMTV v1.0.47: 播种地址先过闸门，空/坏值退回默认'
+t = _rep47(t, old, new, "ConfigManager seed gate")
+# 锚点：v1.0.25 migrateLegacyHomeConfig 的 cfgUrl 字面量。
+old = '        String cfgUrl = "https://cfg.jpower.cc.cd/tvbox-config.json";'
+new = '        String cfgUrl = com.github.tvbox.osc.api.ApiConfig.HMTV_DEFAULT_API_URL; // HMTV v1.0.47: 默认地址单一事实来源'
+t = _rep47(t, old, new, "ConfigManager migrateLegacyHomeConfig literal")
+# 锚点：v1.0.31 B2 的 syncLegacyApiUrl。同步 Hawk 前先过闸门，
+# 手动配置不合法时不覆盖 Hawk 里原生效地址。
+old = "\n".join([
+    '    private static void syncLegacyApiUrl() {',
+    '        List<ConfigBean> enabled = getEnabledConfigs();',
+    '        String api = enabled.isEmpty() ? "" : enabled.get(0).apiUrl;',
+    '        if (api == null) api = "";',
+    '        api = api.trim();',
+    '        // HMTV v1.0.31: 无启用配置时不写空地址。旧逻辑把 "" 写进 Hawk，之后',
+    '        // resolveApiUrl 读到 "" 而不是内嵌默认值，loadConfig 报“源地址为空”，',
+    '        // 刷新后频道归零（2026-12-05 用户真机 1.0.30）。只在有真实地址时写。',
+    '        if (api.isEmpty()) return;',
+    '        Hawk.put(HawkConfig.API_URL, api);',
+    '    }',
+])
+new = "\n".join([
+    '    private static void syncLegacyApiUrl() {',
+    '        List<ConfigBean> enabled = getEnabledConfigs();',
+    '        if (enabled.isEmpty() || enabled.get(0) == null) return;',
+    '        ConfigBean first = enabled.get(0);',
+    '        boolean defaultSource = "默认配置".equals(first.name);',
+    '        // HMTV v1.0.47: 同步 Hawk 前先过闸门。默认配置不合法退回默认；手动',
+    '        // 配置不合法拒绝同步，保留 Hawk 里原生效地址，不把坏值扩散出去。',
+    '        com.github.tvbox.osc.api.ApiConfig.ConfigUrlDecision decision =',
+    '                com.github.tvbox.osc.api.ApiConfig.normalizeConfigUrl(first.apiUrl, defaultSource,',
+    '                        defaultSource ? "sync-default" : "sync-manual");',
+    '        if (!decision.valid) return;',
+    '        Hawk.put(HawkConfig.API_URL, decision.url);',
+    '    }',
+])
+t = _rep47(t, old, new, "ConfigManager syncLegacyApiUrl gate")
+write(p, t)
+print("ConfigManager: seed/migrate/sync through gate (v1.0.47)")
+
+# ---------- 8. ConfigManageActivity 内置地址改读常量（不恢复该页面） ----------
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/ConfigManageActivity.java")
+t = read(p)
+new = 'private static final String[][] BUILTIN_CONFIGS = {\n            {"\\u6e2f\\u6fb3\\u53f0\\u76f4\\u64ad", com.github.tvbox.osc.api.ApiConfig.HMTV_DEFAULT_API_URL}\n    };'
+t = _resub47(t, r"private static final String\[\]\[\] BUILTIN_CONFIGS = \{.*?\};", new,
+             "ConfigManageActivity BUILTIN_CONFIGS literal")
+write(p, t)
+print("ConfigManageActivity: builtin url from constant (v1.0.47)")
+
+# ---------- 9. SettingActivity：配置管理真入口（焦点/完整地址/对话框/重拉） ----------
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/SettingActivity.java")
+t = read(p)
+# 锚点：v1.0.29 D1 后保留的 mHandler 字段。
+old = '    private Handler mHandler = new Handler();'
+new = "\n".join([
+    '    private Handler mHandler = new Handler();',
+    '    // HMTV v1.0.47: 配置管理行与地址值 view，保存/取消后更新显示与回焦点。',
+    '    private android.widget.LinearLayout configManageRow = null;',
+    '    private android.widget.TextView configManageValueView = null;',
+])
+t = _rep47(t, old, new, "SettingActivity config manage fields")
+# 锚点：v1.0.29 D2 的 ScrollView/root 建立段。父布局不阻断子行焦点。
+old = "\n".join([
+    '        android.widget.ScrollView scroll = new android.widget.ScrollView(this.mContext);',
+    '        scroll.setLayoutParams(new android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));',
+    '        android.widget.LinearLayout root = new android.widget.LinearLayout(this.mContext);',
+    '        root.setOrientation(android.widget.LinearLayout.VERTICAL);',
+])
+new = "\n".join([
+    '        android.widget.ScrollView scroll = new android.widget.ScrollView(this.mContext);',
+    '        scroll.setLayoutParams(new android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));',
+    '        // HMTV v1.0.47: 父布局不抢焦点，遥控焦点落到配置管理/诊断行本身。',
+    '        scroll.setFocusable(false);',
+    '        scroll.setDescendantFocusability(android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS);',
+    '        android.widget.LinearLayout root = new android.widget.LinearLayout(this.mContext);',
+    '        root.setOrientation(android.widget.LinearLayout.VERTICAL);',
+    '        root.setFocusable(false);',
+    '        root.setDescendantFocusability(android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS);',
+])
+t = _rep47(t, old, new, "SettingActivity focusable parents")
+# 锚点：v1.0.31 B7 的配置源行 + ApiDialog 点击整段，换成配置管理真入口。
+old = "\n".join([
+    '        android.widget.LinearLayout configSourceRow = addSettingRow(root, "配置源", "频道配置与台单由此地址拉取", getConfigSourceHostText());',
+    '        // HMTV v1.0.31: 配置源行可点 —— 打开既有 ApiDialog 改配置地址。1.0.29 D',
+    '        // 把设置页改成只读信息页后 ApiDialog 再无入口，配置地址一旦丢了用户在 App',
+    '        // 里改不了。其它 4 行保持只读（样稿如此）。ApiDialog 构造时从 Hawk 预填',
+    '        // 当前地址，改完点确定经 applyNewConfigApi 保存并同步到配置列表，回首页',
+    '        // 点手动刷新源生效。',
+    '        try {',
+    '            configSourceRow.setClickable(true);',
+    '            configSourceRow.setOnClickListener(new android.view.View.OnClickListener() {',
+    '                @Override',
+    '                public void onClick(android.view.View v) {',
+    '                    try {',
+    '                        com.github.tvbox.osc.ui.dialog.ApiDialog dialog = new com.github.tvbox.osc.ui.dialog.ApiDialog(SettingActivity.this);',
+    '                        dialog.setOnListener(new com.github.tvbox.osc.ui.dialog.ApiDialog.OnListener() {',
+    '                            @Override',
+    '                            public void onchange(String api) {',
+    '                                applyNewConfigApi(api);',
+    '                            }',
+    '                        });',
+    '                        dialog.show();',
+    '                    } catch (Throwable ignored) {}',
+    '                }',
+    '            });',
+    '        } catch (Throwable ignored) {}',
+])
+new = "\n".join([
+    '        // HMTV v1.0.47: 第一行改“配置管理”真入口，显示完整生效地址，',
+    '        // 可聚焦可点，打开程序化对话框保存/恢复默认后立即重拉。',
+    '        android.widget.LinearLayout configSourceRow = addConfigManageRow(root);',
+])
+t = _rep47(t, old, new, "SettingActivity config manage row")
+# 锚点：v1.0.29 D2 的 initView 收尾。进设置页默认聚焦第一行。
+old = "\n".join([
+    '        scroll.addView(root);',
+    '        content.addView(scroll);',
+    '    }',
+])
+new = "\n".join([
+    '        scroll.addView(root);',
+    '        content.addView(scroll);',
+    '        // HMTV v1.0.47: 进设置页默认聚焦配置管理行，遥控可直接确认打开。',
+    '        if (configSourceRow != null) {',
+    '            configSourceRow.post(new Runnable() {',
+    '                @Override',
+    '                public void run() {',
+    '                    try { configSourceRow.requestFocus(); } catch (Throwable ignored) {}',
+    '                }',
+    '            });',
+    '        }',
+    '    }',
+])
+t = _rep47(t, old, new, "SettingActivity default focus config row")
+# 锚点：v1.0.33 D5a 的诊断行点击段。诊断行同样可聚焦，异常不吞。
+old = "\n".join([
+    '        android.widget.LinearLayout diagRow = addSettingRow(root, "诊断信息", "查看配置加载诊断记录", "查看");',
+    '        try {',
+    '            diagRow.setClickable(true);',
+    '            diagRow.setOnClickListener(new android.view.View.OnClickListener() {',
+    '                @Override',
+    '                public void onClick(android.view.View v) {',
+    '                    try { showDiagDialog(); } catch (Throwable ignored) {}',
+    '                }',
+    '            });',
+    '        } catch (Throwable ignored) {}',
+])
+new = "\n".join([
+    '        android.widget.LinearLayout diagRow = addSettingRow(root, "诊断信息", "查看配置加载诊断记录", "查看");',
+    '        // HMTV v1.0.47: 诊断行同样可聚焦可点，焦点高亮，异常 Toast+诊断。',
+    '        diagRow.setFocusable(true);',
+    '        diagRow.setClickable(true);',
+    '        diagRow.setFocusableInTouchMode(false);',
+    '        diagRow.setDescendantFocusability(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);',
+    '        diagRow.setBackground(makeSettingFocusBackground());',
+    '        diagRow.setOnClickListener(new android.view.View.OnClickListener() {',
+    '            @Override',
+    '            public void onClick(android.view.View v) {',
+    '                try {',
+    '                    showDiagDialog();',
+    '                } catch (Throwable th) {',
+    '                    com.github.tvbox.osc.api.ApiConfig.noteConfigDiag("setting-diag-click-failed");',
+    '                    try { android.widget.Toast.makeText(SettingActivity.this, "诊断信息打开失败", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}',
+    '                }',
+    '            }',
+    '        });',
+])
+t = _rep47(t, old, new, "SettingActivity diag row focusable")
+write(p, t)
+print("SettingActivity: config manage row + diag focus (v1.0.47)")
+
+# 锚点：v1.0.31 B8 的 applyNewConfigApi + v1.0.29 的 getConfigSourceHostText
+# 整段（正则替换到同步状态注释为止），换成配置管理对话框与集中存储调用。
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/SettingActivity.java")
+t = read(p)
+new = r'''    // HMTV v1.0.47: 设置行焦点高亮背景。聚焦红描边，普通保持样稿深灰卡片。
+    private android.graphics.drawable.StateListDrawable makeSettingFocusBackground() {
+        android.graphics.drawable.GradientDrawable focused = new android.graphics.drawable.GradientDrawable();
+        focused.setColor(0xFF2A2A30);
+        focused.setCornerRadius(dp(14));
+        focused.setStroke(dp(2), 0xFFE50914);
+        android.graphics.drawable.GradientDrawable pressed = new android.graphics.drawable.GradientDrawable();
+        pressed.setColor(0xFF34343B);
+        pressed.setCornerRadius(dp(14));
+        pressed.setStroke(dp(2), 0xFFE50914);
+        android.graphics.drawable.GradientDrawable normal = new android.graphics.drawable.GradientDrawable();
+        normal.setColor(0xFF1D1D21);
+        normal.setCornerRadius(dp(14));
+        android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_focused}, focused);
+        states.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        states.addState(new int[]{}, normal);
+        return states;
+    }
+
+    private android.graphics.drawable.StateListDrawable makeConfigButtonBackground() {
+        android.graphics.drawable.GradientDrawable focused = new android.graphics.drawable.GradientDrawable();
+        focused.setColor(0xFFE50914);
+        focused.setCornerRadius(dp(10));
+        android.graphics.drawable.GradientDrawable pressed = new android.graphics.drawable.GradientDrawable();
+        pressed.setColor(0xFFB20710);
+        pressed.setCornerRadius(dp(10));
+        android.graphics.drawable.GradientDrawable normal = new android.graphics.drawable.GradientDrawable();
+        normal.setColor(0xFF2A2A30);
+        normal.setCornerRadius(dp(10));
+        android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_focused}, focused);
+        states.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        states.addState(new int[]{}, normal);
+        return states;
+    }
+
+    // HMTV v1.0.47: 当前完整生效地址，与实际请求同一来源（ApiConfig 闸门）。
+    private String getEffectiveConfigUrlText() {
+        try {
+            String url = com.github.tvbox.osc.api.ApiConfig.getEffectiveConfigUrl();
+            if (url != null && !url.isEmpty()) return url;
+        } catch (Throwable th) {
+            com.github.tvbox.osc.api.ApiConfig.noteConfigDiag("setting-effective-url-failed");
+        }
+        return com.github.tvbox.osc.api.ApiConfig.HMTV_DEFAULT_API_URL;
+    }
+
+    // HMTV v1.0.47: 配置管理行。纵向卡片显示完整地址，窄屏允许折行；
+    // 行本身可聚焦可点，子 TextView 不抢焦点。
+    private android.widget.LinearLayout addConfigManageRow(android.widget.LinearLayout root) {
+        android.widget.LinearLayout row = new android.widget.LinearLayout(this.mContext);
+        row.setOrientation(android.widget.LinearLayout.VERTICAL);
+        row.setBackground(makeSettingFocusBackground());
+        row.setPadding(dp(22), dp(20), dp(22), dp(20));
+        row.setFocusable(true);
+        row.setClickable(true);
+        row.setFocusableInTouchMode(false);
+        row.setDescendantFocusability(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        row.setContentDescription("配置管理");
+        android.widget.LinearLayout.LayoutParams rowLp = new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+        rowLp.bottomMargin = dp(12);
+        android.widget.TextView tvName = new android.widget.TextView(this.mContext);
+        tvName.setText("配置管理");
+        tvName.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18);
+        tvName.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        tvName.setTextColor(0xFFF4F4F5);
+        android.widget.TextView tvDesc = new android.widget.TextView(this.mContext);
+        tvDesc.setText("频道配置与台单由此地址拉取，点击修改");
+        tvDesc.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        tvDesc.setTextColor(0xFFA7A7B0);
+        android.widget.LinearLayout.LayoutParams descLp = new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+        descLp.topMargin = dp(4);
+        android.widget.TextView tvValue = new android.widget.TextView(this.mContext);
+        tvValue.setText(getEffectiveConfigUrlText());
+        tvValue.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16.5f);
+        tvValue.setTextColor(0xFFA7A7B0);
+        tvValue.setSingleLine(false);
+        tvValue.setEllipsize(null);
+        if (android.os.Build.VERSION.SDK_INT >= 23) {
+            tvValue.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
+        }
+        android.widget.LinearLayout.LayoutParams valueLp = new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+        valueLp.topMargin = dp(8);
+        row.addView(tvName);
+        row.addView(tvDesc, descLp);
+        row.addView(tvValue, valueLp);
+        root.addView(row, rowLp);
+        configManageRow = row;
+        configManageValueView = tvValue;
+        row.setOnClickListener(new android.view.View.OnClickListener() {
+            @Override
+            public void onClick(android.view.View v) {
+                try {
+                    showConfigManageDialog(v);
+                } catch (Throwable th) {
+                    com.github.tvbox.osc.api.ApiConfig.noteConfigDiag("setting-config-click-failed");
+                    try { android.widget.Toast.makeText(SettingActivity.this, "配置管理打开失败", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}
+                }
+            }
+        });
+        return row;
+    }
+
+    private android.widget.Button makeConfigDialogButton(String text) {
+        android.widget.Button button = new android.widget.Button(this.mContext);
+        button.setText(text);
+        button.setTextColor(0xFFFFFFFF);
+        button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16);
+        button.setFocusable(true);
+        button.setClickable(true);
+        button.setFocusableInTouchMode(false);
+        button.setBackground(makeConfigButtonBackground());
+        button.setPadding(dp(16), dp(12), dp(16), dp(12));
+        return button;
+    }
+
+    // HMTV v1.0.47: 保存/恢复默认后重启 Home 且 useCache=false，立即重拉配置。
+    private void restartHomeForConfigReload() {
+        try {
+            AppManager.getInstance().finishAllActivity();
+            Bundle bundle = new Bundle();
+            bundle.putBoolean("useCache", false);
+            jumpActivity(HomeActivity.class, bundle);
+        } catch (Throwable th) {
+            com.github.tvbox.osc.api.ApiConfig.noteConfigDiag("setting-restart-home-failed");
+            try { android.widget.Toast.makeText(SettingActivity.this, "配置已保存，重启首页失败，请返回首页手动刷新", android.widget.Toast.LENGTH_LONG).show(); } catch (Throwable ignored) {}
+        }
+    }
+
+    // HMTV v1.0.47: 程序化配置管理对话框，不用旧对话框。保存先过闸门，
+    // 不合法 Toast 并保留原配置；合法落盘后立即重拉。取消焦点回配置管理行。
+    private void showConfigManageDialog(final android.view.View row) {
+        try {
+            final String current = getEffectiveConfigUrlText();
+            android.widget.LinearLayout box = new android.widget.LinearLayout(this.mContext);
+            box.setOrientation(android.widget.LinearLayout.VERTICAL);
+            box.setDescendantFocusability(android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS);
+            int pad = dp(20);
+            box.setPadding(pad, pad, pad, pad);
+            android.widget.TextView hint = new android.widget.TextView(this.mContext);
+            hint.setText("当前生效地址如下。保存后立即重新拉取；地址不合法不会覆盖原配置。");
+            hint.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
+            box.addView(hint);
+            final android.widget.EditText input = new android.widget.EditText(this.mContext);
+            input.setId(android.view.View.generateViewId());
+            input.setText(current);
+            input.setHint("https://example.com/tvbox-config.json");
+            input.setSingleLine(false);
+            input.setMinLines(2);
+            input.setFocusable(true);
+            input.setFocusableInTouchMode(true);
+            android.widget.LinearLayout.LayoutParams inputLp = new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+            inputLp.topMargin = dp(12);
+            box.addView(input, inputLp);
+            final android.widget.Button saveBtn = makeConfigDialogButton("保存并重新拉取");
+            saveBtn.setId(android.view.View.generateViewId());
+            final android.widget.Button restoreBtn = makeConfigDialogButton("恢复默认并重新拉取");
+            restoreBtn.setId(android.view.View.generateViewId());
+            final android.widget.Button cancelBtn = makeConfigDialogButton("取消");
+            cancelBtn.setId(android.view.View.generateViewId());
+            input.setNextFocusDownId(saveBtn.getId());
+            saveBtn.setNextFocusUpId(input.getId());
+            saveBtn.setNextFocusDownId(restoreBtn.getId());
+            restoreBtn.setNextFocusUpId(saveBtn.getId());
+            restoreBtn.setNextFocusDownId(cancelBtn.getId());
+            cancelBtn.setNextFocusUpId(restoreBtn.getId());
+            android.widget.LinearLayout.LayoutParams btnLp = new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+            btnLp.topMargin = dp(12);
+            box.addView(saveBtn, btnLp);
+            android.widget.LinearLayout.LayoutParams btnLp2 = new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+            btnLp2.topMargin = dp(10);
+            box.addView(restoreBtn, btnLp2);
+            android.widget.LinearLayout.LayoutParams btnLp3 = new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+            btnLp3.topMargin = dp(10);
+            box.addView(cancelBtn, btnLp3);
+            final android.app.AlertDialog[] holder = new android.app.AlertDialog[1];
+            saveBtn.setOnClickListener(new android.view.View.OnClickListener() {
+                @Override
+                public void onClick(android.view.View v) {
+                    try {
+                        String raw = input.getText() == null ? "" : input.getText().toString();
+                        com.github.tvbox.osc.api.ApiConfig.ConfigUrlDecision decision =
+                                com.github.tvbox.osc.api.ApiConfig.applyManualConfigUrl(raw);
+                        if (!decision.valid) {
+                            com.github.tvbox.osc.api.ApiConfig.noteConfigDiag("manual-config-invalid");
+                            android.widget.Toast.makeText(SettingActivity.this,
+                                    "配置地址不合法，未保存：" + com.github.tvbox.osc.api.ApiConfig.redactConfigUrlForDisplay(raw),
+                                    android.widget.Toast.LENGTH_LONG).show();
+                            input.requestFocus();
+                            input.selectAll();
+                            return;
+                        }
+                        if (configManageValueView != null) configManageValueView.setText(decision.url);
+                        android.widget.Toast.makeText(SettingActivity.this, "配置地址已保存，正在重新拉取", android.widget.Toast.LENGTH_SHORT).show();
+                        if (holder[0] != null) holder[0].dismiss();
+                        restartHomeForConfigReload();
+                    } catch (Throwable th) {
+                        com.github.tvbox.osc.api.ApiConfig.noteConfigDiag("manual-config-save-failed");
+                        try { android.widget.Toast.makeText(SettingActivity.this, "配置保存失败，原配置未改动", android.widget.Toast.LENGTH_LONG).show(); } catch (Throwable ignored) {}
+                    }
+                }
+            });
+            restoreBtn.setOnClickListener(new android.view.View.OnClickListener() {
+                @Override
+                public void onClick(android.view.View v) {
+                    try {
+                        com.github.tvbox.osc.api.ApiConfig.ConfigUrlDecision decision =
+                                com.github.tvbox.osc.api.ApiConfig.restoreDefaultConfigUrl();
+                        if (configManageValueView != null) configManageValueView.setText(decision.url);
+                        android.widget.Toast.makeText(SettingActivity.this, "已恢复默认配置，正在重新拉取", android.widget.Toast.LENGTH_SHORT).show();
+                        if (holder[0] != null) holder[0].dismiss();
+                        restartHomeForConfigReload();
+                    } catch (Throwable th) {
+                        com.github.tvbox.osc.api.ApiConfig.noteConfigDiag("restore-default-failed");
+                        try { android.widget.Toast.makeText(SettingActivity.this, "恢复默认失败，原配置未改动", android.widget.Toast.LENGTH_LONG).show(); } catch (Throwable ignored) {}
+                    }
+                }
+            });
+            cancelBtn.setOnClickListener(new android.view.View.OnClickListener() {
+                @Override
+                public void onClick(android.view.View v) {
+                    if (holder[0] != null) holder[0].dismiss();
+                    if (row != null) row.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            try { row.requestFocus(); } catch (Throwable ignored) {}
+                        }
+                    });
+                }
+            });
+            android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(SettingActivity.this)
+                    .setTitle("配置管理")
+                    .setView(box)
+                    .setCancelable(true)
+                    .setOnCancelListener(new android.content.DialogInterface.OnCancelListener() {
+                        @Override
+                        public void onCancel(android.content.DialogInterface dialog) {
+                            if (row != null) row.post(new Runnable() {
+                                @Override
+                                public void run() {
+                                    try { row.requestFocus(); } catch (Throwable ignored) {}
+                                }
+                            });
+                        }
+                    })
+                    .create();
+            holder[0] = dialog;
+            dialog.show();
+            input.post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        input.requestFocus();
+                        input.setSelection(input.getText() == null ? 0 : input.getText().length());
+                    } catch (Throwable ignored) {}
+                }
+            });
+        } catch (Throwable th) {
+            com.github.tvbox.osc.api.ApiConfig.noteConfigDiag("setting-config-dialog-failed");
+            try { android.widget.Toast.makeText(SettingActivity.this, "配置管理打开失败", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}
+        }
+    }
+
+    // 行 2 同步状态'''
+t = _resub47(t, r"    // HMTV v1\.0\.31: ApiDialog.*?    // 行 2 同步状态", new,
+             "SettingActivity applyNewConfigApi + getConfigSourceHostText")
+# 锚点：v1.0.33 D5b 诊断对话框收尾 catch。异常不吞，Toast+诊断。
+old = "\n".join([
+    '                    .setNegativeButton("关闭", null)',
+    '                    .show();',
+    '        } catch (Throwable ignored) {}',
+    '    }',
+    '    private String readDiagText() {',
+])
+new = "\n".join([
+    '                    .setNegativeButton("关闭", null)',
+    '                    .show();',
+    '        } catch (Throwable th) {',
+    '            com.github.tvbox.osc.api.ApiConfig.noteConfigDiag("setting-diag-dialog-failed");',
+    '            try { android.widget.Toast.makeText(SettingActivity.this, "诊断信息打开失败", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}',
+    '        }',
+    '    }',
+    '    private String readDiagText() {',
+])
+t = _rep47(t, old, new, "SettingActivity diag dialog catch")
+assert "ApiDialog" not in t, "v1.0.47: SettingActivity still references ApiDialog"
+write(p, t)
+print("SettingActivity: config manage dialog + restart reload (v1.0.47)")
+
+# ---------- 10. HomeActivity：首启失败弹窗加恢复默认入口 ----------
+# 锚点：v1.0.26 证实的 HomeActivity.initView 签名（唯一），在其前插入方法。
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+t = read(p)
+old = '    private void initView() {'
+new = r'''    // HMTV v1.0.47: 配置失败弹窗按钮背景，聚焦红色，遥控可见。
+    private android.graphics.drawable.StateListDrawable makeHomeConfigButtonBackground() {
+        android.graphics.drawable.GradientDrawable focused = new android.graphics.drawable.GradientDrawable();
+        focused.setColor(0xFFE50914);
+        focused.setCornerRadius(AutoSizeUtils.dp2px(this.mContext, 10.0f));
+        android.graphics.drawable.GradientDrawable pressed = new android.graphics.drawable.GradientDrawable();
+        pressed.setColor(0xFFB20710);
+        pressed.setCornerRadius(AutoSizeUtils.dp2px(this.mContext, 10.0f));
+        android.graphics.drawable.GradientDrawable normal = new android.graphics.drawable.GradientDrawable();
+        normal.setColor(0xFF2A2A30);
+        normal.setCornerRadius(AutoSizeUtils.dp2px(this.mContext, 10.0f));
+        android.graphics.drawable.StateListDrawable states = new android.graphics.drawable.StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_focused}, focused);
+        states.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        states.addState(new int[]{}, normal);
+        return states;
+    }
+
+    private android.widget.Button makeHomeConfigButton(String text) {
+        android.widget.Button button = new android.widget.Button(this.mContext);
+        button.setText(text);
+        button.setTextColor(0xFFFFFFFF);
+        button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16);
+        button.setFocusable(true);
+        button.setClickable(true);
+        button.setFocusableInTouchMode(false);
+        button.setBackground(makeHomeConfigButtonBackground());
+        int pad = AutoSizeUtils.dp2px(this.mContext, 12.0f);
+        button.setPadding(pad, pad, pad, pad);
+        return button;
+    }
+
+    // HMTV v1.0.47: 弹窗重试/恢复默认都走原地重拉（useCache=false），
+    // 不重启 Activity；恢复默认先经 ApiConfig 集中存储写默认地址。
+    private boolean reloadHomeConfigAfterError(boolean restoreDefault) {
+        try {
+            if (restoreDefault) {
+                com.github.tvbox.osc.api.ApiConfig.restoreDefaultConfigUrl();
+                try { android.widget.Toast.makeText(HomeActivity.this, "已恢复默认配置，正在重新拉取", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}
+            }
+            homeManualRefresh = false;
+            useCacheConfig = false;
+            skipNextUpdate = false;
+            dataInitOk = false;
+            initData();
+            return true;
+        } catch (Throwable th) {
+            com.github.tvbox.osc.api.ApiConfig.noteConfigDiag(restoreDefault ? "home-restore-default-failed" : "home-config-retry-failed");
+            try { android.widget.Toast.makeText(HomeActivity.this, restoreDefault ? "恢复默认失败" : "重试失败", android.widget.Toast.LENGTH_LONG).show(); } catch (Throwable ignored) {}
+            return false;
+        }
+    }
+
+    // HMTV v1.0.47: 首启配置失败弹窗。按钮含重试/恢复默认配置/取消，
+    // 默认焦点在重试；错误信息带原始坏地址（脱敏）与闸门来源/分支。
+    // 返回 false 时调用方回退上游弹窗，绝不把用户晾在无弹窗状态。
+    private boolean showHmtvConfigErrorDialog(String msg) {
+        try {
+            if (isFinishing() || isDestroyed()) return false;
+            android.widget.LinearLayout box = new android.widget.LinearLayout(this.mContext);
+            box.setOrientation(android.widget.LinearLayout.VERTICAL);
+            box.setDescendantFocusability(android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS);
+            int pad = AutoSizeUtils.dp2px(this.mContext, 20.0f);
+            box.setPadding(pad, pad, pad, pad);
+            android.widget.TextView tv = new android.widget.TextView(this.mContext);
+            String detail = (msg == null || msg.isEmpty() ? "拉取配置失败" : msg)
+                    + "\n\n" + com.github.tvbox.osc.api.ApiConfig.getLastConfigDiagSummary();
+            tv.setText(detail);
+            tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15);
+            box.addView(tv);
+            final android.widget.Button retryBtn = makeHomeConfigButton("重试");
+            retryBtn.setId(android.view.View.generateViewId());
+            final android.widget.Button restoreBtn = makeHomeConfigButton("恢复默认配置");
+            restoreBtn.setId(android.view.View.generateViewId());
+            final android.widget.Button cancelBtn = makeHomeConfigButton("取消");
+            cancelBtn.setId(android.view.View.generateViewId());
+            retryBtn.setNextFocusDownId(restoreBtn.getId());
+            restoreBtn.setNextFocusUpId(retryBtn.getId());
+            restoreBtn.setNextFocusDownId(cancelBtn.getId());
+            cancelBtn.setNextFocusUpId(restoreBtn.getId());
+            android.widget.LinearLayout.LayoutParams btnLp = new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+            btnLp.topMargin = AutoSizeUtils.dp2px(this.mContext, 16.0f);
+            box.addView(retryBtn, btnLp);
+            android.widget.LinearLayout.LayoutParams btnLp2 = new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+            btnLp2.topMargin = AutoSizeUtils.dp2px(this.mContext, 10.0f);
+            box.addView(restoreBtn, btnLp2);
+            android.widget.LinearLayout.LayoutParams btnLp3 = new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+            btnLp3.topMargin = AutoSizeUtils.dp2px(this.mContext, 10.0f);
+            box.addView(cancelBtn, btnLp3);
+            final android.app.AlertDialog[] holder = new android.app.AlertDialog[1];
+            retryBtn.setOnClickListener(new android.view.View.OnClickListener() {
+                @Override
+                public void onClick(android.view.View v) {
+                    if (holder[0] != null) holder[0].dismiss();
+                    reloadHomeConfigAfterError(false);
+                }
+            });
+            restoreBtn.setOnClickListener(new android.view.View.OnClickListener() {
+                @Override
+                public void onClick(android.view.View v) {
+                    if (holder[0] != null) holder[0].dismiss();
+                    reloadHomeConfigAfterError(true);
+                }
+            });
+            cancelBtn.setOnClickListener(new android.view.View.OnClickListener() {
+                @Override
+                public void onClick(android.view.View v) {
+                    if (holder[0] != null) holder[0].dismiss();
+                    try {
+                        dataInitOk = true;
+                        initData();
+                    } catch (Throwable th) {
+                        com.github.tvbox.osc.api.ApiConfig.noteConfigDiag("home-config-cancel-failed");
+                    }
+                }
+            });
+            android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(HomeActivity.this)
+                    .setTitle("拉取配置失败")
+                    .setView(box)
+                    .setCancelable(false)
+                    .create();
+            holder[0] = dialog;
+            dialog.show();
+            retryBtn.post(new Runnable() {
+                @Override
+                public void run() {
+                    try { retryBtn.requestFocus(); } catch (Throwable ignored) {}
+                }
+            });
+            return true;
+        } catch (Throwable th) {
+            com.github.tvbox.osc.api.ApiConfig.noteConfigDiag("home-config-dialog-failed");
+            return false;
+        }
+    }
+
+    private void initView() {'''
+t = _rep47(t, old, new, "HomeActivity config error dialog methods")
+# 锚点：loadConfig error 回调头（v1.0.23 round 5 后形态）。
+# 非 "-1" 失败先走新弹窗（含恢复默认），弹窗失败才回退上游弹窗。
+old = "\n".join([
+    '            public void error(String msg) {',
+    '                if (isFinishing() || isDestroyed()) return;',
+    '                com.github.tvbox.osc.api.ApiConfig.setConfigLoadOk(false);',
+    '                if (msg.equalsIgnoreCase("-1")) {',
+])
+new = "\n".join([
+    '            public void error(String msg) {',
+    '                if (isFinishing() || isDestroyed()) return;',
+    '                com.github.tvbox.osc.api.ApiConfig.setConfigLoadOk(false);',
+    '                // HMTV v1.0.47: 首启失败弹窗加恢复默认入口，默认焦点在重试。',
+    '                if (msg == null || !msg.equalsIgnoreCase("-1")) {',
+    '                    if (showHmtvConfigErrorDialog(msg)) return;',
+    '                }',
+    '                if (msg != null && msg.equalsIgnoreCase("-1")) {',
+])
+t = _rep47(t, old, new, "HomeActivity loadConfig error dialog hook")
+write(p, t)
+print("HomeActivity: config error dialog with restore default (v1.0.47)")
+
+# ---------- 11. 收尾断言：代码不再读 app_source，闸门关键点齐全 ----------
+_app_source_reads47 = []
+for _java47 in pathlib.Path("app/src/main/java").rglob("*.java"):
+    for _line47 in _java47.read_text().splitlines():
+        if "R.string.app_source" not in _line47:
+            continue
+        _stripped47 = _line47.strip()
+        if _stripped47.startswith("//") or _stripped47.startswith("*"):
+            continue
+        _app_source_reads47.append("%s: %s" % (_java47, _stripped47))
+assert not _app_source_reads47, "v1.0.47: code still reads app_source: " + "; ".join(_app_source_reads47)
+
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+t = read(p)
+for _needle47 in [
+    "public static final String HMTV_DEFAULT_API_URL",
+    "public static ConfigUrlDecision normalizeConfigUrl",
+    "public static ConfigUrlDecision applyManualConfigUrl",
+    "public static ConfigUrlDecision restoreDefaultConfigUrl",
+    "normalizeEnabledConfigUrlsForLoad();",
+    "config-url-invalid-manual",
+    'configUrl = "http://" + fetchUrl;',
+]:
+    assert _needle47 in t, "v1.0.47: ApiConfig missing " + _needle47
+assert 'configUrl = "http://" + configUrl;' not in t, "v1.0.47: fetchConfig normalization bug still present"
+print("v1.0.47 patch OK")
