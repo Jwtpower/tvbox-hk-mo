@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-15T21:09:26.990667+00:00",
+  "generated_at": "2026-12-16T13:08:16.231346+00:00",
   "upstream_total": 196,
   "hkmo_raw": 116,
   "hkmo_dedup": 87,
@@ -284,7 +284,7 @@
       "name": "HOY TV",
       "url": "http://r.jdshipin.com/sFw4S",
       "src": "sammy0101",
-      "reason": "no-res-info"
+      "reason": "err:TimeoutError:timed out"
     },
     {
       "name": "HOY TV",
@@ -296,7 +296,7 @@
       "name": "HOY 資訊台",
       "url": "http://cdn.163189.xyz/live/hoy/stream.m3u8",
       "src": "sammy0101",
-      "reason": "not-m3u8"
+      "reason": "err:TimeoutError:The read operation timed out"
     },
     {
       "name": "港台電視31",
@@ -470,7 +470,7 @@
       "name": "龙华卡通",
       "url": "https://cdn8.163189.xyz/live/lhkt/stream.m3u8",
       "src": "anoko1122",
-      "reason": "not-m3u8"
+      "reason": "err:TimeoutError:The read operation timed out"
     },
     {
       "name": "Asian Drama",
