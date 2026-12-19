@@ -9110,3 +9110,932 @@ for _needle47 in [
     assert _needle47 in t, "v1.0.47: ApiConfig missing " + _needle47
 assert 'configUrl = "http://" + configUrl;' not in t, "v1.0.47: fetchConfig normalization bug still present"
 print("v1.0.47 patch OK")
+
+# ================= HMTV v1.0.53-next (2026-12-19, 待构建) =================
+# 1) 遥控焦点修复 A+（Gemini+ChatGPT 评审收敛裁决）：
+#    - 不劫持 navHome 按右；刷新按钮入口：navHome 上键 / 分组卡第一行上键
+#      （正在播放条可见先到它、它上键到刷新；不可见直达）/ tvName 下键。
+#    - 按钮稳定资源 ID（res/values/ids.xml）+ 焦点高亮态 + 放大 1.05；
+#      出口 上 tvName / 左 navHome / 右 tvWifi / 下 动态目标（正在播放条或
+#      原分组卡或第一张卡，无则 NO_ID），重建/显隐时刷新绑定不悬挂旧 ID。
+#    - 正在播放条一并可聚焦+高亮；刷新防连点内存锁（不禁用按钮）；
+#      刷新完成仅在焦点真丢失时恢复，不抢用户已移走的焦点。
+# 2) App 更新改走 Cloudflare R2（dl.jpower.cc.cd/latest.json），砍迅雷按钮：
+#    - 版本比较只用整数：manifest versionCode（=构建 run 号）与当前
+#      versionName "1.0.<run>" 末段整数比。注意 Android versionCode 是
+#      时间戳分钟数（buildVersionCode），与 run 号不在一个量级，绝不能
+#      直接比，否则永远查不到更新；也不能改 versionCode 为 run 号，
+#      已装版 versionCode 更大，覆盖安装会被系统拒绝降级。
+#    - ABI 按 SUPPORTED_ABIS 精确匹配，缺兼容包静默不弹窗，绝不跨 ABI 回退。
+#    - 下载 .part + 流式 size/SHA256 校验，过了原子重命名才安装；
+#      manifest/APK URL 只认 https://dl.jpower.cc.cd/ 前缀。
+#    - 弹窗两按钮「稍后再说/立即更新」，默认焦点稍后再说，返回=关闭；
+#      静默检查在直播页不强弹，回首页 onResume 再弹；下载可取消。
+#    - 发布注意（流程，非补丁）：本版 GitHub Release 资产命名保持
+#      arm64/armv7 关键字不变，v1.0.52 旧解析靠名字选包过渡；
+#      R2 只留最新版，先传新包验可达、切 latest.json，再删老包。
+# 明确不做：不改台单/配置/播放逻辑；Github.java 文件保留只删引用。
+
+def _rep53(t, old, new, label):
+    assert t.count(old) == 1, "v1.0.53-next anchor not found or not unique: " + label
+    return t.replace(old, new, 1)
+
+# ---------- 1. res/values/ids.xml：刷新按钮/正在播放条稳定 ID ----------
+_p53 = pathlib.Path("app/src/main/res/values/ids.xml")
+if _p53.exists():
+    _t53 = _p53.read_text()
+    for _id53 in ["hmtv_home_refresh_btn", "hmtv_home_now_playing"]:
+        if _id53 not in _t53:
+            _t53 = _t53.replace("</resources>",
+                '    <item type="id" name="' + _id53 + '" />\n</resources>', 1)
+    _p53.write_text(_t53)
+else:
+    _p53.write_text('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
+        '    <item type="id" name="hmtv_home_refresh_btn" />\n'
+        '    <item type="id" name="hmtv_home_now_playing" />\n</resources>\n')
+print("ids.xml: hmtv_home_refresh_btn + hmtv_home_now_playing (v1.0.53-next)")
+
+# ---------- 2. HomeActivity：刷新按钮字段 + 焦点/防连点辅助方法 ----------
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+t = read(p)
+t = _rep53(t,
+    "    private android.widget.TextView homeTopSyncView = null;",
+    "\n".join([
+    "    private android.widget.TextView homeTopSyncView = null;",
+    "    // HMTV v1.0.53-next: 刷新按钮实例（焦点链/防连点/焦点恢复用）+ 内存防连点锁",
+    "    // + 从哪张分组卡上到刷新的锚点 ID（按下优先回原卡）。",
+    "    private android.widget.Button homeRefreshBtnView = null;",
+    "    private boolean homeRefreshBusy = false;",
+    "    private int homeFocusReturnCardId = android.view.View.NO_ID;",
+    "    public int getHomeRefreshButtonId() { return R.id.hmtv_home_refresh_btn; }",
+    "    public void noteHomeFocusReturnCardId(int id) { homeFocusReturnCardId = id; }",
+    "    public int getHomeFocusReturnCardId() { return homeFocusReturnCardId; }",
+    "    // 按钮下键动态目标：UserFragment 在分组卡重建/正在播放条显隐时刷新绑定，",
+    "    // 目标不存在传 NO_ID，绝不悬挂已 detach 的旧 ID。",
+    "    public void setHomeRefreshNextFocusDownId(int id) {",
+    "        try { if (homeRefreshBtnView != null) homeRefreshBtnView.setNextFocusDownId(id); } catch (Throwable ignored) {}",
+    "    }",
+    "    // 防连点：内存锁 + 文案/半透明，不 setEnabled(false)（禁用会丢焦点）、不 GONE。",
+    "    void setHomeRefreshBusy(boolean busy) {",
+    "        homeRefreshBusy = busy;",
+    "        try {",
+    "            if (homeRefreshBtnView != null) {",
+    "                homeRefreshBtnView.setText(busy ? \"刷新中…\" : \"手动刷新源\");",
+    "                homeRefreshBtnView.setAlpha(busy ? 0.6f : 1.0f);",
+    "            }",
+    "        } catch (Throwable ignored) {}",
+    "    }",
+    "    // 刷新完成焦点恢复：仅当窗口有焦点、按钮可见、当前焦点 null 或已",
+    "    // detach/不可见时才拉回按钮；用户已移走（焦点在别的可见视图）不抢；",
+    "    // 有弹窗时活动窗口无焦点（hasWindowFocus=false），自然不抢。",
+    "    void restoreHomeRefreshFocusIfLost() {",
+    "        try {",
+    "            if (homeRefreshBtnView == null || !hasWindowFocus()) return;",
+    "            if (homeRefreshBtnView.getVisibility() != android.view.View.VISIBLE) return;",
+    "            if (!homeRefreshBtnView.isAttachedToWindow()) return;",
+    "            android.view.View cur = getCurrentFocus();",
+    "            if (cur != null && cur.isAttachedToWindow() && cur.isShown()) return;",
+    "            homeRefreshBtnView.requestFocus();",
+    "        } catch (Throwable ignored) {}",
+    "    }",
+    ]),
+    "HomeActivity homeTopSyncView field")
+write(p, t)
+print("HomeActivity: refresh focus fields + helpers (v1.0.53-next)")
+
+# ---------- 3. HomeActivity：刷新按钮 ID/焦点高亮/放大/焦点链 ----------
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+t = read(p)
+t = _rep53(t, "\n".join([
+    "        android.graphics.drawable.GradientDrawable homeRefreshBg = new android.graphics.drawable.GradientDrawable();",
+    "        homeRefreshBg.setColor(getResources().getColor(R.color.color_theme));",
+    "        homeRefreshBg.setCornerRadius(AutoSizeUtils.dp2px(this.mContext, 24.0f));",
+    "        homeRefreshBtn.setBackground(homeRefreshBg);",
+]), "\n".join([
+    "        // HMTV v1.0.53-next: 稳定 ID + 焦点高亮态（白 3dp 描边+提亮，pressed 再深）。",
+    "        homeRefreshBtn.setId(R.id.hmtv_home_refresh_btn);",
+    "        homeRefreshBtn.setTag(\"home_refresh_btn\");",
+    "        homeRefreshBtnView = homeRefreshBtn;",
+    "        android.graphics.drawable.GradientDrawable homeRefreshBg = new android.graphics.drawable.GradientDrawable();",
+    "        homeRefreshBg.setColor(getResources().getColor(R.color.color_theme));",
+    "        homeRefreshBg.setCornerRadius(AutoSizeUtils.dp2px(this.mContext, 24.0f));",
+    "        android.graphics.drawable.GradientDrawable homeRefreshBgFocused = new android.graphics.drawable.GradientDrawable();",
+    "        homeRefreshBgFocused.setColor(0xFFE5484D);",
+    "        homeRefreshBgFocused.setCornerRadius(AutoSizeUtils.dp2px(this.mContext, 24.0f));",
+    "        homeRefreshBgFocused.setStroke(AutoSizeUtils.dp2px(this.mContext, 3.0f), 0xFFFFFFFF);",
+    "        android.graphics.drawable.GradientDrawable homeRefreshBgPressed = new android.graphics.drawable.GradientDrawable();",
+    "        homeRefreshBgPressed.setColor(0xFFB02A30);",
+    "        homeRefreshBgPressed.setCornerRadius(AutoSizeUtils.dp2px(this.mContext, 24.0f));",
+    "        homeRefreshBgPressed.setStroke(AutoSizeUtils.dp2px(this.mContext, 3.0f), 0xFFFFFFFF);",
+    "        android.graphics.drawable.StateListDrawable homeRefreshBgStates = new android.graphics.drawable.StateListDrawable();",
+    "        homeRefreshBgStates.addState(new int[]{android.R.attr.state_pressed}, homeRefreshBgPressed);",
+    "        homeRefreshBgStates.addState(new int[]{android.R.attr.state_focused}, homeRefreshBgFocused);",
+    "        homeRefreshBgStates.addState(new int[]{}, homeRefreshBg);",
+    "        homeRefreshBtn.setBackground(homeRefreshBgStates);",
+    "        homeRefreshBtn.setOnFocusChangeListener(new android.view.View.OnFocusChangeListener() {",
+    "            @Override",
+    "            public void onFocusChange(android.view.View v, boolean hasFocus) {",
+    "                float s = hasFocus ? 1.05f : 1.0f;",
+    "                v.animate().scaleX(s).scaleY(s).setDuration(120).start();",
+    "            }",
+    "        });",
+]), "HomeActivity refresh button background")
+t = _rep53(t,
+    "        homeRefreshBtn.setFocusable(true);",
+    "\n".join([
+    "        homeRefreshBtn.setFocusable(true);",
+    "        homeRefreshBtn.setFocusableInTouchMode(false);",
+    "        // HMTV v1.0.53-next 焦点链：入口 navHome 上键 / tvName 下键 / tvWifi 下键 /",
+    "        // 分组卡第一行上键（UserFragment 绑）；出口 上 tvName / 左 navHome /",
+    "        // 右 tvWifi（不自环）/ 下 动态目标（UserFragment 刷新绑定）。",
+    "        // 不劫持 navHome 按右，侧栏进内容区保持原路径。",
+    "        try {",
+    "            homeRefreshBtn.setNextFocusUpId(R.id.tvName);",
+    "            homeRefreshBtn.setNextFocusLeftId(R.id.navHome);",
+    "            homeRefreshBtn.setNextFocusRightId(R.id.tvWifi);",
+    "            homeRefreshBtn.setNextFocusDownId(android.view.View.NO_ID);",
+    "            android.view.View homeNavHome = findViewById(R.id.navHome);",
+    "            if (homeNavHome != null) homeNavHome.setNextFocusUpId(R.id.hmtv_home_refresh_btn);",
+    "            android.view.View homeTvName = findViewById(R.id.tvName);",
+    "            if (homeTvName != null) homeTvName.setNextFocusDownId(R.id.hmtv_home_refresh_btn);",
+    "            android.view.View homeTvWifi = findViewById(R.id.tvWifi);",
+    "            if (homeTvWifi != null) homeTvWifi.setNextFocusDownId(R.id.hmtv_home_refresh_btn);",
+    "        } catch (Throwable ignored) {}",
+    "        // 放大/描边不被祖先裁剪：挂载后沿父链关 clipChildren/clipToPadding。",
+    "        homeRefreshBtn.post(new Runnable() {",
+    "            @Override",
+    "            public void run() {",
+    "                try {",
+    "                    android.view.ViewParent homeParent = homeRefreshBtn.getParent();",
+    "                    while (homeParent instanceof android.view.ViewGroup) {",
+    "                        ((android.view.ViewGroup) homeParent).setClipChildren(false);",
+    "                        ((android.view.ViewGroup) homeParent).setClipToPadding(false);",
+    "                        homeParent = homeParent.getParent();",
+    "                    }",
+    "                } catch (Throwable ignored) {}",
+    "            }",
+    "        });",
+    ]),
+    "HomeActivity refresh button focusable")
+write(p, t)
+print("HomeActivity: refresh button id/highlight/focus chain (v1.0.53-next)")
+
+# ---------- 4. HomeActivity：顶栏容器不裁剪 + 刷新防连点 + 完成恢复焦点 ----------
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+t = read(p)
+t = _rep53(t,
+    "                homeTopBar.setGravity(android.view.Gravity.CENTER_VERTICAL);",
+    "\n".join([
+    "                homeTopBar.setGravity(android.view.Gravity.CENTER_VERTICAL);",
+    "                homeTopBar.setClipChildren(false);",
+    "                homeTopBar.setClipToPadding(false);",
+    ]),
+    "HomeActivity homeTopBar gravity")
+t = _rep53(t, "\n".join([
+    "                    long homeRefreshNow = android.os.SystemClock.uptimeMillis();",
+    "                    if (homeRefreshNow - homeRefreshLastTapMs < 1000) return;",
+    "                    homeRefreshLastTapMs = homeRefreshNow;",
+    "                    homeManualRefresh = true;",
+]), "\n".join([
+    "                    if (homeRefreshBusy) return;",
+    "                    long homeRefreshNow = android.os.SystemClock.uptimeMillis();",
+    "                    if (homeRefreshNow - homeRefreshLastTapMs < 1000) return;",
+    "                    homeRefreshLastTapMs = homeRefreshNow;",
+    "                    homeManualRefresh = true;",
+    "                    setHomeRefreshBusy(true);",
+    "                    // 安全阀：完成分支万一没走到，30 秒自动解锁，不把按钮锁死。",
+    "                    if (homeRefreshBtnView != null) homeRefreshBtnView.postDelayed(new Runnable() {",
+    "                        @Override",
+    "                        public void run() { if (homeRefreshBusy && !homeManualRefresh) setHomeRefreshBusy(false); }",
+    "                    }, 30000);",
+]), "HomeActivity refresh click debounce")
+t = _rep53(t, "\n".join([
+    "                } catch (Throwable th) {",
+    "                    homeManualRefresh = false;",
+    "                    useCacheConfig = true;",
+    "                    try { android.widget.Toast.makeText(HomeActivity.this, \"刷新失败，请稍后重试\", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}",
+]), "\n".join([
+    "                } catch (Throwable th) {",
+    "                    homeManualRefresh = false;",
+    "                    useCacheConfig = true;",
+    "                    setHomeRefreshBusy(false);",
+    "                    try { android.widget.Toast.makeText(HomeActivity.this, \"刷新失败，请稍后重试\", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}",
+]), "HomeActivity refresh click catch")
+t = _rep53(t, "\n".join([
+    "                try { android.widget.Toast.makeText(HomeActivity.this, homeRefreshOk ? \"已刷新\" : \"刷新失败，请稍后重试\", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}",
+    "                updateHomeTopSyncView();",
+]), "\n".join([
+    "                try { android.widget.Toast.makeText(HomeActivity.this, homeRefreshOk ? \"已刷新\" : \"刷新失败，请稍后重试\", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}",
+    "                updateHomeTopSyncView();",
+    "                setHomeRefreshBusy(false);",
+    "                restoreHomeRefreshFocusIfLost();",
+]), "HomeActivity manual refresh done toast")
+write(p, t)
+print("HomeActivity: topbar clip + refresh busy lock + focus restore (v1.0.53-next)")
+
+# ---------- 5. HomeActivity.onResume：回首页弹挂起的更新提示 ----------
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+t = read(p)
+t = _rep53(t, "\n".join([
+    "    protected void onResume() {",
+    "        super.onResume();",
+    "",
+    "        // takagen99 : Switch to show / hide source title",
+]), "\n".join([
+    "    protected void onResume() {",
+    "        super.onResume();",
+    "        // HMTV v1.0.53-next: 静默更新检查在直播页查到新版不强弹，回首页再弹。",
+    "        try { com.github.tvbox.osc.Updater.showPendingIfAny(this); } catch (Throwable ignored) {}",
+    "",
+    "        // takagen99 : Switch to show / hide source title",
+]), "HomeActivity onResume")
+write(p, t)
+print("HomeActivity: pending update dialog on resume (v1.0.53-next)")
+
+# ---------- 6. UserFragment：焦点重绑中心方法 + 正在播放条高亮 ----------
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/fragment/UserFragment.java")
+t = read(p)
+t = _rep53(t,
+    "    private android.widget.TextView homeNowPlayingView = null;",
+    "\n".join([
+    "    private android.widget.TextView homeNowPlayingView = null;",
+    "    private boolean homeNowFocusStyled = false;",
+    "    // HMTV v1.0.53-next: 首页焦点链重绑（分组卡第一行上键 / 正在播放条上下键 /",
+    "    // 刷新按钮下键动态目标）。分组卡重建、正在播放条显隐、转屏列数变化时调用；",
+    "    // 每次先清全部卡片旧 nextFocusUpId 再按实际列数重绑，不悬挂已 detach 的 ID。",
+    "    private void homeFocusRebind() {",
+    "        try {",
+    "            android.app.Activity act = getActivity();",
+    "            com.github.tvbox.osc.ui.activity.HomeActivity homeAct =",
+    "                    (act instanceof com.github.tvbox.osc.ui.activity.HomeActivity)",
+    "                            ? (com.github.tvbox.osc.ui.activity.HomeActivity) act : null;",
+    "            boolean nowVisible = homeNowPlayingView != null",
+    "                    && homeNowPlayingView.getVisibility() == android.view.View.VISIBLE;",
+    "            if (homeNowPlayingView != null) {",
+    "                homeNowPlayingView.setId(R.id.hmtv_home_now_playing);",
+    "                homeNowPlayingView.setFocusable(true);",
+    "                homeNowPlayingView.setFocusableInTouchMode(false);",
+    "                if (!homeNowFocusStyled) {",
+    "                    homeNowFocusStyled = true;",
+    "                    android.graphics.drawable.GradientDrawable nowBg = new android.graphics.drawable.GradientDrawable();",
+    "                    nowBg.setColor(0xFF1D1D21);",
+    "                    nowBg.setStroke(homeDp(1), 0xFF2B2B31);",
+    "                    nowBg.setCornerRadius(homeDp(8));",
+    "                    android.graphics.drawable.GradientDrawable nowBgFocused = new android.graphics.drawable.GradientDrawable();",
+    "                    nowBgFocused.setColor(0xFF2A2A30);",
+    "                    nowBgFocused.setStroke(homeDp(3), 0xFFFFFFFF);",
+    "                    nowBgFocused.setCornerRadius(homeDp(8));",
+    "                    android.graphics.drawable.StateListDrawable nowBgStates = new android.graphics.drawable.StateListDrawable();",
+    "                    nowBgStates.addState(new int[]{android.R.attr.state_focused}, nowBgFocused);",
+    "                    nowBgStates.addState(new int[]{}, nowBg);",
+    "                    homeNowPlayingView.setBackground(nowBgStates);",
+    "                }",
+    "                homeNowPlayingView.setNextFocusUpId(R.id.hmtv_home_refresh_btn);",
+    "            }",
+    "            int cols = homeGroupGridColumns();",
+    "            int firstCardId = android.view.View.NO_ID;",
+    "            if (homeTabScroll != null) {",
+    "                for (int i = 0; i < homeTabScroll.getChildCount(); i++) {",
+    "                    android.view.View card = homeTabScroll.getChildAt(i);",
+    "                    if (card.getId() == android.view.View.NO_ID) card.setId(android.view.View.generateViewId());",
+    "                    if (i == 0) firstCardId = card.getId();",
+    "                    card.setNextFocusUpId(android.view.View.NO_ID);",
+    "                    if (i < cols) {",
+    "                        card.setNextFocusUpId(nowVisible ? R.id.hmtv_home_now_playing : R.id.hmtv_home_refresh_btn);",
+    "                    }",
+    "                }",
+    "            }",
+    "            // 下行目标：优先回原卡（锚点仍在且可见），失效用第一张卡；都无 NO_ID。",
+    "            int downCardId = firstCardId;",
+    "            if (homeAct != null) {",
+    "                int returnId = homeAct.getHomeFocusReturnCardId();",
+    "                if (returnId != android.view.View.NO_ID) {",
+    "                    android.view.View returnCard = homeAct.findViewById(returnId);",
+    "                    if (returnCard != null && returnCard.isAttachedToWindow() && returnCard.isShown()) {",
+    "                        downCardId = returnId;",
+    "                    }",
+    "                }",
+    "            }",
+    "            if (homeNowPlayingView != null) homeNowPlayingView.setNextFocusDownId(downCardId);",
+    "            if (homeAct != null) {",
+    "                homeAct.setHomeRefreshNextFocusDownId(nowVisible ? R.id.hmtv_home_now_playing : downCardId);",
+    "            }",
+    "        } catch (Throwable ignored) {}",
+    "    }",
+    ]),
+    "UserFragment homeNowPlayingView field")
+write(p, t)
+print("UserFragment: homeFocusRebind + now-playing highlight (v1.0.53-next)")
+
+# ---------- 7. UserFragment：卡片 ID/焦点锚点 + 重建/显隐/转屏时重绑 ----------
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/fragment/UserFragment.java")
+t = read(p)
+t = _rep53(t, "\n".join([
+    "            card.setFocusableInTouchMode(false);",
+    "            card.setTag(name);",
+]), "\n".join([
+    "            card.setFocusableInTouchMode(false);",
+    "            card.setTag(name);",
+    "            card.setId(android.view.View.generateViewId());",
+    "            // 焦点锚点：记住最后聚焦的卡，从它上到刷新后按下优先回原卡。",
+    "            card.setOnFocusChangeListener(new android.view.View.OnFocusChangeListener() {",
+    "                @Override",
+    "                public void onFocusChange(android.view.View v, boolean hasFocus) {",
+    "                    if (!hasFocus) return;",
+    "                    try {",
+    "                        android.app.Activity act = getActivity();",
+    "                        if (act instanceof com.github.tvbox.osc.ui.activity.HomeActivity) {",
+    "                            ((com.github.tvbox.osc.ui.activity.HomeActivity) act).noteHomeFocusReturnCardId(v.getId());",
+    "                            homeFocusRebind();",
+    "                        }",
+    "                    } catch (Throwable ignored) {}",
+    "                }",
+    "            });",
+]), "UserFragment group card creation")
+t = _rep53(t, "\n".join([
+    "            homeTabScroll.addView(card, lp);",
+    "        }",
+    "    }",
+]), "\n".join([
+    "            homeTabScroll.addView(card, lp);",
+    "        }",
+    "        homeFocusRebind();",
+    "    }",
+]), "UserFragment buildHomeGroupTabs end")
+t = _rep53(t, "\n".join([
+    "        if (homeNowChannelName == null || homeNowChannelName.isEmpty()) {",
+    "            homeNowPlayingView.setVisibility(android.view.View.GONE);",
+    "            return;",
+    "        }",
+]), "\n".join([
+    "        if (homeNowChannelName == null || homeNowChannelName.isEmpty()) {",
+    "            homeNowPlayingView.setVisibility(android.view.View.GONE);",
+    "            homeFocusRebind();",
+    "            return;",
+    "        }",
+]), "UserFragment updateHomeNowPlayingView gone")
+t = _rep53(t, "\n".join([
+    "        homeNowPlayingView.setText(homeNowSb);",
+    "        homeNowPlayingView.setVisibility(android.view.View.VISIBLE);",
+]), "\n".join([
+    "        homeNowPlayingView.setText(homeNowSb);",
+    "        homeNowPlayingView.setVisibility(android.view.View.VISIBLE);",
+    "        homeFocusRebind();",
+]), "UserFragment updateHomeNowPlayingView visible")
+t = _rep53(t, "\n".join([
+    "            if (homeNowPlayingView != null) homeNowPlayingView.setVisibility(android.view.View.GONE);",
+    "            if (homeGroupTitleView != null) homeGroupTitleView.setVisibility(android.view.View.GONE);",
+]), "\n".join([
+    "            if (homeNowPlayingView != null) homeNowPlayingView.setVisibility(android.view.View.GONE);",
+    "            homeFocusRebind();",
+    "            if (homeGroupTitleView != null) homeGroupTitleView.setVisibility(android.view.View.GONE);",
+]), "UserFragment empty branch now-playing gone")
+t = _rep53(t, "\n".join([
+    "        if (homeTabScroll != null) {",
+    "            homeTabScroll.setColumnCount(homeGroupGridColumns());",
+    "            homeTabScroll.requestLayout();",
+    "        }",
+]), "\n".join([
+    "        if (homeTabScroll != null) {",
+    "            homeTabScroll.setColumnCount(homeGroupGridColumns());",
+    "            homeTabScroll.requestLayout();",
+    "        }",
+    "        homeFocusRebind();",
+]), "UserFragment onConfigurationChanged columns")
+write(p, t)
+print("UserFragment: card ids/anchor + rebind hooks (v1.0.53-next)")
+
+# ---------- 8. Updater：改查 Cloudflare R2 latest.json（整文件重写） ----------
+# 整文件重写前先断言上游形态（GitHub 检查 + 迅雷调用都在），形态不对就构建失败，
+# 不静默写坏。Github.java 文件保留，本文件不再引用它。
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/Updater.java")
+t = read(p)
+assert "Github.getLatestReleaseApi()" in t, "v1.0.53-next: Updater upstream shape changed (Github check)"
+assert "setXunleiUrl" in t, "v1.0.53-next: Updater upstream shape changed (xunlei)"
+write(p, r'''package com.github.tvbox.osc;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.AsyncTask;
+
+import com.github.tvbox.osc.BuildConfig;
+import com.github.tvbox.osc.ui.activity.HomeActivity;
+import com.github.tvbox.osc.ui.dialog.UpdateDialog;
+import com.github.tvbox.osc.util.ToastHelper;
+import com.github.tvbox.osc.util.urlhttp.OkHttpUtil;
+import com.lzy.okgo.OkGo;
+import com.lzy.okgo.callback.FileCallback;
+import com.lzy.okgo.model.Progress;
+import com.lzy.okgo.model.Response;
+
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.security.MessageDigest;
+
+/**
+ * 更新检测和下载管理器（HMTV v1.0.53-next 起走自己的 Cloudflare R2）。
+ * 检查 https://dl.jpower.cc.cd/latest.json，下载同域名 APK，
+ * size+SHA256 校验通过才拉起安装。不再走 GitHub，不再有迅雷入口。
+ */
+public class Updater {
+
+    private static final String MANIFEST_URL = "https://dl.jpower.cc.cd/latest.json";
+    private static final String ALLOWED_PREFIX = "https://dl.jpower.cc.cd/";
+
+    private UpdateDialog updateDialog;
+    private Activity activity;
+    private boolean checking = false;
+    private boolean silent = false;
+    private boolean downloading = false;
+    private boolean downloadCancelled = false;
+    private File partFile = null;
+
+    // 静默检查在非首页（如直播页）查到新版时挂起，回首页 onResume 再弹。
+    private static UpdateInfo pendingInfo = null;
+
+    public static void showPendingIfAny(Activity activity) {
+        if (pendingInfo == null || activity == null) return;
+        if (!(activity instanceof HomeActivity)) return;
+        UpdateInfo info = pendingInfo;
+        pendingInfo = null;
+        Updater updater = new Updater();
+        updater.activity = activity;
+        updater.silent = true;
+        updater.showUpdateDialog(info);
+    }
+
+    public void check(Activity activity) {
+        check(activity, false);
+    }
+
+    public void check(Activity activity, boolean silent) {
+        if (checking) {
+            if (!silent) ToastHelper.show("正在检查更新...");
+            return;
+        }
+        this.activity = activity;
+        this.silent = silent;
+        checking = true;
+        if (!silent) ToastHelper.show("正在检查更新...");
+        new CheckUpdateTask().execute();
+    }
+
+    private class CheckUpdateTask extends AsyncTask<Void, Void, UpdateInfo> {
+
+        @Override
+        protected UpdateInfo doInBackground(Void... voids) {
+            try {
+                String url = MANIFEST_URL + "?t=" + System.currentTimeMillis();
+                String jsonContent = OkHttpUtil.string(url, "update", null);
+                if (jsonContent == null || jsonContent.isEmpty()) return null;
+                JSONObject json = new JSONObject(jsonContent);
+                UpdateInfo info = new UpdateInfo();
+                info.name = json.optString("version", "");
+                info.code = json.optInt("versionCode", 0);
+                info.desc = json.optString("notes", "");
+                // ABI 精确匹配：按 SUPPORTED_ABIS 顺序找第一个有包的，
+                // 缺兼容包标记不兼容，绝不跨 ABI 回退（装不上还误导）。
+                JSONObject files = json.optJSONObject("files");
+                info.apkUrl = "";
+                info.size = 0;
+                info.sha256 = "";
+                info.compatible = false;
+                if (files != null) {
+                    String[] abis = android.os.Build.SUPPORTED_ABIS;
+                    if (abis != null) {
+                        for (String abi : abis) {
+                            String key = null;
+                            if ("arm64-v8a".equals(abi)) key = "arm64";
+                            else if ("armeabi-v7a".equals(abi) || "armeabi".equals(abi)) key = "armv7";
+                            if (key == null) continue;
+                            JSONObject f = files.optJSONObject(key);
+                            if (f == null) continue;
+                            String fileUrl = f.optString("url", "");
+                            if (!fileUrl.startsWith(ALLOWED_PREFIX)) continue;
+                            info.apkUrl = fileUrl;
+                            info.size = f.optLong("size", 0);
+                            info.sha256 = f.optString("sha256", "");
+                            info.compatible = true;
+                            break;
+                        }
+                    }
+                }
+                return info;
+            } catch (Throwable th) {
+                th.printStackTrace();
+                return null;
+            }
+        }
+
+        @Override
+        protected void onPostExecute(UpdateInfo updateInfo) {
+            checking = false;
+            if (updateInfo == null || updateInfo.code <= 0) {
+                if (!silent) ToastHelper.show("检查更新失败");
+                return;
+            }
+            // 只用整数比：manifest versionCode = 构建 run 号，当前 run 号取
+            // versionName "1.0.<run>" 末段。Android versionCode 是时间戳
+            // 分钟数，与 run 号不在一个量级，不能直接比。
+            if (updateInfo.code > currentRunCode()) {
+                if (!updateInfo.compatible) {
+                    if (!silent) ToastHelper.show("暂无兼容当前设备的安装包");
+                    return;
+                }
+                if (silent && !(activity instanceof HomeActivity)) {
+                    pendingInfo = updateInfo;
+                    return;
+                }
+                showUpdateDialog(updateInfo);
+            } else {
+                if (!silent) ToastHelper.show("已是最新版本");
+            }
+        }
+    }
+
+    private static int currentRunCode() {
+        try {
+            String name = BuildConfig.VERSION_NAME;
+            if (name == null) return 0;
+            String[] parts = name.split("[^0-9]+");
+            for (int i = parts.length - 1; i >= 0; i--) {
+                if (!parts[i].isEmpty()) return Integer.parseInt(parts[i]);
+            }
+        } catch (Throwable ignored) {
+        }
+        return 0;
+    }
+
+    private void showUpdateDialog(final UpdateInfo info) {
+        if (updateDialog != null && updateDialog.isShowing()) {
+            updateDialog.dismiss();
+        }
+        updateDialog = new UpdateDialog(activity);
+        updateDialog.setVersion(info.name);
+        updateDialog.setDescription(info.desc);
+        updateDialog.setOnConfirmListener(new UpdateDialog.OnConfirmListener() {
+            @Override
+            public void onConfirm() {
+                downloadApk(info);
+            }
+        });
+        updateDialog.setOnCancelDownloadListener(new UpdateDialog.OnCancelDownloadListener() {
+            @Override
+            public void onCancelDownload() {
+                cancelDownload();
+            }
+        });
+        updateDialog.show();
+    }
+
+    private void cancelDownload() {
+        downloadCancelled = true;
+        downloading = false;
+        try { OkGo.getInstance().cancelTag("update"); } catch (Throwable ignored) {}
+        deletePart();
+        if (updateDialog != null) {
+            updateDialog.setDownloading(false);
+            updateDialog.dismiss();
+        }
+    }
+
+    private void deletePart() {
+        try { if (partFile != null && partFile.exists()) partFile.delete(); } catch (Throwable ignored) {}
+    }
+
+    private void downloadApk(final UpdateInfo info) {
+        if (downloading) return;
+        if (info.apkUrl == null || !info.apkUrl.startsWith(ALLOWED_PREFIX)) {
+            ToastHelper.show("下载地址不合法");
+            return;
+        }
+        downloading = true;
+        downloadCancelled = false;
+        if (updateDialog != null) updateDialog.setDownloading(true);
+
+        File downloadDir = new File(activity.getExternalFilesDir(null), "download");
+        if (!downloadDir.exists()) downloadDir.mkdirs();
+        final File apkFile = new File(downloadDir, "TVBox_update.apk");
+        partFile = new File(downloadDir, "TVBox_update.apk.part");
+        deletePart();
+
+        OkGo.<File>get(info.apkUrl)
+                .tag("update")
+                .execute(new FileCallback(partFile.getParent(), partFile.getName()) {
+                    @Override
+                    public void onSuccess(Response<File> response) {
+                        if (downloadCancelled) { deletePart(); return; }
+                        // 后台流式校验 size+SHA256，过了原子重命名才安装。
+                        new Thread(new Runnable() {
+                            @Override
+                            public void run() {
+                                boolean ok = verifyPart(info);
+                                if (ok) {
+                                    try {
+                                        if (apkFile.exists()) apkFile.delete();
+                                        ok = partFile.renameTo(apkFile);
+                                    } catch (Throwable th) {
+                                        ok = false;
+                                    }
+                                }
+                                final boolean verified = ok;
+                                if (activity == null) return;
+                                activity.runOnUiThread(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        downloading = false;
+                                        if (downloadCancelled) { deletePart(); return; }
+                                        if (verified) {
+                                            if (updateDialog != null) updateDialog.dismiss();
+                                            installApk(apkFile);
+                                        } else {
+                                            deletePart();
+                                            if (updateDialog != null) updateDialog.setDownloading(false);
+                                            ToastHelper.show("下载校验失败，请重试");
+                                        }
+                                    }
+                                });
+                            }
+                        }).start();
+                    }
+
+                    @Override
+                    public void onError(Response<File> response) {
+                        downloading = false;
+                        deletePart();
+                        if (downloadCancelled) return;
+                        if (updateDialog != null) updateDialog.setDownloading(false);
+                        String msg = response.getException() == null ? "" : response.getException().getMessage();
+                        ToastHelper.show("下载失败: " + msg);
+                    }
+
+                    @Override
+                    public void downloadProgress(Progress progress) {
+                        if (updateDialog != null) {
+                            int percent = (int) (progress.fraction * 100);
+                            updateDialog.setProgress(percent);
+                        }
+                    }
+                });
+    }
+
+    private boolean verifyPart(UpdateInfo info) {
+        try {
+            if (partFile == null || !partFile.exists()) return false;
+            if (info.size > 0 && partFile.length() != info.size) return false;
+            if (info.sha256 == null || info.sha256.isEmpty()) return false;
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            FileInputStream in = new FileInputStream(partFile);
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) digest.update(buf, 0, n);
+            in.close();
+            StringBuilder sb = new StringBuilder();
+            for (byte b : digest.digest()) sb.append(String.format("%02x", b & 0xff));
+            return sb.toString().equalsIgnoreCase(info.sha256.trim());
+        } catch (Throwable th) {
+            th.printStackTrace();
+            return false;
+        }
+    }
+
+    private void installApk(File apkFile) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Uri apkUri;
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+                apkUri = androidx.core.content.FileProvider.getUriForFile(
+                    activity,
+                    activity.getPackageName() + ".fileprovider",
+                    apkFile
+                );
+            } else {
+                apkUri = Uri.fromFile(apkFile);
+            }
+            intent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+            activity.startActivity(intent);
+        } catch (Exception e) {
+            e.printStackTrace();
+            ToastHelper.show("安装失败: " + e.getMessage());
+        }
+    }
+
+    private static class UpdateInfo {
+        String name;
+        String desc;
+        int code;
+        String apkUrl;
+        long size;
+        String sha256;
+        boolean compatible;
+    }
+}
+''')
+print("Updater: Cloudflare R2 manifest + sha256 verify + cancel (v1.0.53-next)")
+
+# ---------- 9. UpdateDialog：砍迅雷、两按钮、默认焦点稍后再说（整文件重写） ----------
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/dialog/UpdateDialog.java")
+t = read(p)
+assert "xunleiButton" in t and "setXunleiUrl" in t, "v1.0.53-next: UpdateDialog upstream shape changed"
+write(p, r'''package com.github.tvbox.osc.ui.dialog;
+
+import android.app.Activity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+
+import androidx.annotation.NonNull;
+
+import com.github.tvbox.osc.R;
+
+import org.jetbrains.annotations.NotNull;
+
+/**
+ * 更新对话框（HMTV v1.0.53-next：砍迅雷按钮，只剩稍后再说/立即更新；
+ * 默认焦点稍后再说防误触，返回键关闭，下载中返回/取消真取消下载）。
+ */
+public class UpdateDialog extends BaseDialog {
+
+    private TextView versionText;
+    private TextView descText;
+    private ProgressBar progressBar;
+    private TextView progressText;
+    private Button confirmButton;
+    private Button cancelButton;
+
+    private boolean downloading = false;
+    private OnConfirmListener onConfirmListener;
+    private OnCancelDownloadListener onCancelDownloadListener;
+
+    public UpdateDialog(@NonNull @NotNull Activity activity) {
+        super(activity);
+        setContentView(R.layout.dialog_update);
+        initViews();
+    }
+
+    private void initViews() {
+        versionText = findViewById(R.id.update_version);
+        descText = findViewById(R.id.update_desc);
+        progressBar = findViewById(R.id.update_progress);
+        progressText = findViewById(R.id.update_progress_text);
+        confirmButton = findViewById(R.id.update_confirm);
+        cancelButton = findViewById(R.id.update_cancel);
+
+        // 说明文字不抢焦点，遥控焦点只在两个按钮间走。
+        descText.setFocusable(false);
+        descText.setFocusableInTouchMode(false);
+
+        progressBar.setVisibility(View.GONE);
+        progressText.setVisibility(View.GONE);
+
+        confirmButton.setText("立即更新");
+        cancelButton.setText("稍后再说");
+
+        confirmButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (downloading) return;
+                if (onConfirmListener != null) onConfirmListener.onConfirm();
+            }
+        });
+
+        cancelButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (downloading) {
+                    if (onCancelDownloadListener != null) onCancelDownloadListener.onCancelDownload();
+                    else dismiss();
+                } else {
+                    dismiss();
+                }
+            }
+        });
+    }
+
+    @Override
+    public void show() {
+        super.show();
+        // 默认焦点稍后再说：直播中弹窗盖上来时误触确认不会直接开始下载。
+        if (cancelButton != null) {
+            cancelButton.post(new Runnable() {
+                @Override
+                public void run() {
+                    try { cancelButton.requestFocus(); } catch (Throwable ignored) {}
+                }
+            });
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (downloading) {
+            if (onCancelDownloadListener != null) onCancelDownloadListener.onCancelDownload();
+            else dismiss();
+        } else {
+            dismiss();
+        }
+    }
+
+    public void setVersion(String version) {
+        if (versionText != null) {
+            versionText.setText("新版本: " + version);
+        }
+    }
+
+    public void setDescription(String description) {
+        if (descText != null) {
+            if (description != null && !description.isEmpty()) {
+                descText.setText("更新内容：\n" + description);
+            } else {
+                descText.setText("更新内容：\n暂无更新说明");
+            }
+        }
+    }
+
+    public void setOnConfirmListener(OnConfirmListener listener) {
+        this.onConfirmListener = listener;
+    }
+
+    public void setOnCancelDownloadListener(OnCancelDownloadListener listener) {
+        this.onCancelDownloadListener = listener;
+    }
+
+    public void setDownloading(boolean downloading) {
+        this.downloading = downloading;
+        if (confirmButton != null) {
+            confirmButton.setEnabled(!downloading);
+            confirmButton.setText(downloading ? "下载中..." : "立即更新");
+        }
+        if (progressBar != null) {
+            progressBar.setVisibility(downloading ? View.VISIBLE : View.GONE);
+        }
+        if (progressText != null) {
+            progressText.setVisibility(downloading ? View.VISIBLE : View.GONE);
+        }
+        if (cancelButton != null) {
+            // 下载中取消按钮保持可用（真取消），文案切换提示。
+            cancelButton.setEnabled(true);
+            cancelButton.setText(downloading ? "取消下载" : "稍后再说");
+        }
+    }
+
+    public void setProgress(int progress) {
+        if (progressBar != null) {
+            progressBar.setProgress(progress);
+        }
+        if (progressText != null) {
+            progressText.setText("下载进度: " + progress + "%");
+        }
+    }
+
+    public interface OnConfirmListener {
+        void onConfirm();
+    }
+
+    public interface OnCancelDownloadListener {
+        void onCancelDownload();
+    }
+}
+''')
+print("UpdateDialog: no xunlei, two buttons, default focus later (v1.0.53-next)")
+
+# ---------- 10. dialog_update.xml：删迅雷按钮节点 + 文案 ----------
+p = pathlib.Path("app/src/main/res/layout/dialog_update.xml")
+t = read(p)
+assert "update_xunlei" in t, "v1.0.53-next: dialog_update.xml upstream shape changed"
+t = re.sub(r"\s*<Button\s+android:id=\"@\+id/update_xunlei\"[^>]*/>", "", t, count=1)
+assert "update_xunlei" not in t, "v1.0.53-next: xunlei button node still in dialog_update.xml"
+t = t.replace('android:text="GitHub下载"', 'android:text="立即更新"')
+t = t.replace('android:text="取消"', 'android:text="稍后再说"')
+t = t.replace('android:focusable="true"', 'android:focusable="false"')
+write(p, t)
+print("dialog_update.xml: xunlei node removed (v1.0.53-next)")
+
+# ---------- 11. 收尾断言 ----------
+_p53 = pathlib.Path("app/src/main/java/com/github/tvbox/osc/Updater.java")
+_t53 = _p53.read_text()
+for _needle53 in ["https://dl.jpower.cc.cd/latest.json", "showPendingIfAny",
+                  "verifyPart", "cancelTag(\"update\")", "SUPPORTED_ABIS"]:
+    assert _needle53 in _t53, "v1.0.53-next: Updater missing " + _needle53
+for _bad53 in ["Github", "xunlei", "Xunlei", "pan.xunlei.com", "api.github.com"]:
+    assert _bad53 not in _t53, "v1.0.53-next: Updater still references " + _bad53
+_p53 = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/dialog/UpdateDialog.java")
+_t53 = _p53.read_text()
+for _bad53 in ["xunlei", "Xunlei", "GitHub"]:
+    assert _bad53 not in _t53, "v1.0.53-next: UpdateDialog still references " + _bad53
+_p53 = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+_t53 = _p53.read_text()
+for _needle53 in ["R.id.hmtv_home_refresh_btn", "setNextFocusUpId(R.id.hmtv_home_refresh_btn)",
+                  "restoreHomeRefreshFocusIfLost", "Updater.showPendingIfAny"]:
+    assert _needle53 in _t53, "v1.0.53-next: HomeActivity missing " + _needle53
+_p53 = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/fragment/UserFragment.java")
+_t53 = _p53.read_text()
+for _needle53 in ["homeFocusRebind", "R.id.hmtv_home_now_playing", "noteHomeFocusReturnCardId"]:
+    assert _needle53 in _t53, "v1.0.53-next: UserFragment missing " + _needle53
+print("v1.0.53-next patch OK")
