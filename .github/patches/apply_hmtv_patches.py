@@ -9304,9 +9304,11 @@ t = _rep53(t, "\n".join([
     "                    homeManualRefresh = true;",
     "                    setHomeRefreshBusy(true);",
     "                    // 安全阀：完成分支万一没走到，30 秒自动解锁，不把按钮锁死。",
+    "                    // 不看 homeManualRefresh：配置回调没回来时它一直 true，",
+    "                    // 带上它安全阀永远不触发、按钮锁死。",
     "                    if (homeRefreshBtnView != null) homeRefreshBtnView.postDelayed(new Runnable() {",
     "                        @Override",
-    "                        public void run() { if (homeRefreshBusy && !homeManualRefresh) setHomeRefreshBusy(false); }",
+    "                        public void run() { if (homeRefreshBusy) setHomeRefreshBusy(false); }",
     "                    }, 30000);",
 ]), "HomeActivity refresh click debounce")
 t = _rep53(t, "\n".join([
@@ -9321,15 +9323,43 @@ t = _rep53(t, "\n".join([
     "                    setHomeRefreshBusy(false);",
     "                    try { android.widget.Toast.makeText(HomeActivity.this, \"刷新失败，请稍后重试\", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}",
 ]), "HomeActivity refresh click catch")
+# 刷新完成是异步的：点按后配置回调只启动延时复核 homeRefreshCheckRunnable，
+# 真正落定在复核的三个终局分支（配置失败/已刷新/频道加载失败），
+# 解锁+焦点恢复挂这三处。注意既有段早已删掉同步的 homeRefreshOk 三元
+# Toast，锚它必挂（构建 #53 教训：锚点要对既有段最终产出文本）。
 t = _rep53(t, "\n".join([
-    "                try { android.widget.Toast.makeText(HomeActivity.this, homeRefreshOk ? \"已刷新\" : \"刷新失败，请稍后重试\", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}",
-    "                updateHomeTopSyncView();",
+    "                        }",
+    "                    } catch (Throwable ignored) {}",
+    "                    try { android.widget.Toast.makeText(HomeActivity.this, \"刷新失败，请稍后重试\", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}",
+    "                    return;",
 ]), "\n".join([
-    "                try { android.widget.Toast.makeText(HomeActivity.this, homeRefreshOk ? \"已刷新\" : \"刷新失败，请稍后重试\", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}",
-    "                updateHomeTopSyncView();",
+    "                        }",
+    "                    } catch (Throwable ignored) {}",
+    "                    try { android.widget.Toast.makeText(HomeActivity.this, \"刷新失败，请稍后重试\", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}",
+    "                    setHomeRefreshBusy(false);",
+    "                    restoreHomeRefreshFocusIfLost();",
+    "                    return;",
+]), "HomeActivity refresh check config-failed branch")
+t = _rep53(t, "\n".join([
+    "                    try { android.widget.Toast.makeText(HomeActivity.this, \"已刷新\", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}",
+    "                    try { updateHomeTopSyncView(); } catch (Throwable ignored) {}",
+    "                    return;",
+]), "\n".join([
+    "                    try { android.widget.Toast.makeText(HomeActivity.this, \"已刷新\", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}",
+    "                    try { updateHomeTopSyncView(); } catch (Throwable ignored) {}",
+    "                    setHomeRefreshBusy(false);",
+    "                    restoreHomeRefreshFocusIfLost();",
+    "                    return;",
+]), "HomeActivity refresh check success branch")
+t = _rep53(t, "\n".join([
+    "                try { android.widget.Toast.makeText(HomeActivity.this, \"频道加载失败，请重试\", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}",
+    "            } catch (Throwable ignored) {}",
+]), "\n".join([
+    "                try { android.widget.Toast.makeText(HomeActivity.this, \"频道加载失败，请重试\", android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}",
     "                setHomeRefreshBusy(false);",
     "                restoreHomeRefreshFocusIfLost();",
-]), "HomeActivity manual refresh done toast")
+    "            } catch (Throwable ignored) {}",
+]), "HomeActivity refresh check fallthrough branch")
 write(p, t)
 print("HomeActivity: topbar clip + refresh busy lock + focus restore (v1.0.53-next)")
 
@@ -9490,17 +9520,20 @@ t = _rep53(t, "\n".join([
     "            homeFocusRebind();",
     "            if (homeGroupTitleView != null) homeGroupTitleView.setVisibility(android.view.View.GONE);",
 ]), "UserFragment empty branch now-playing gone")
+# 转屏：onConfigurationChanged 清空重建卡片后重绑（buildHomeGroupTabs 末尾
+# 已有重绑，这里再补一次，防签名去重提前返回时链失效）。锚实际产出形状：
+# setColumnCount 在 try 里、后面跟 buildHomeGroupTabs/updateHomeTabHighlight。
 t = _rep53(t, "\n".join([
-    "        if (homeTabScroll != null) {",
-    "            homeTabScroll.setColumnCount(homeGroupGridColumns());",
-    "            homeTabScroll.requestLayout();",
+    "            try { buildHomeGroupTabs(); } catch (Throwable ignored) {}",
+    "            try { updateHomeTabHighlight(); } catch (Throwable ignored) {}",
     "        }",
+    "    }",
 ]), "\n".join([
-    "        if (homeTabScroll != null) {",
-    "            homeTabScroll.setColumnCount(homeGroupGridColumns());",
-    "            homeTabScroll.requestLayout();",
+    "            try { buildHomeGroupTabs(); } catch (Throwable ignored) {}",
+    "            try { updateHomeTabHighlight(); } catch (Throwable ignored) {}",
+    "            homeFocusRebind();",
     "        }",
-    "        homeFocusRebind();",
+    "    }",
 ]), "UserFragment onConfigurationChanged columns")
 write(p, t)
 print("UserFragment: card ids/anchor + rebind hooks (v1.0.53-next)")
