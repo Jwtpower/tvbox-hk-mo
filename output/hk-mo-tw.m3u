@@ -1,4 +1,4 @@
-#EXTM3U version="20261219"
+#EXTM3U version="20261220"
 #EXTINF:-1 group-title="香港",HOY TV
 https://cdn5.163189.xyz/live/hoy/stream.m3u8
 #EXTINF:-1 group-title="香港",HOY TV
@@ -44,9 +44,9 @@ http://116.77.33.98:44330/tsfile/live/1008_1.m3u8?key=txiptv&playlive=0&authid=0
 #EXTINF:-1 group-title="香港",TVB Plus
 https://cdn3.indevs.in/stream/tvb/tvbp/
 #EXTINF:-1 group-title="香港",TVB Plus
-http://176868.cloud/c4899df09d72ddb4cf13234ae269e5ec/fa996e8069b62f620fc7423680a5d246/598617f974b094b7a7f7ced470e71b42/index.m3u8
-#EXTINF:-1 group-title="香港",TVB Plus
 http://r.jdshipin.com/Nr5jq
+#EXTINF:-1 group-title="香港",TVB Plus
+http://176868.cloud/c4899df09d72ddb4cf13234ae269e5ec/fa996e8069b62f620fc7423680a5d246/598617f974b094b7a7f7ced470e71b42/index.m3u8
 #EXTINF:-1 group-title="香港",TVB娱乐新闻台
 https://tv.jpower.cc.cd/cdn6.cc.cd/163189/ylxw
 #EXTINF:-1 group-title="香港",TVB娱乐新闻台
@@ -56,9 +56,9 @@ https://tv.jpower.cc.cd/cdn6.cc.cd/163189/tvb1
 #EXTINF:-1 group-title="香港",TVB1
 https://cdn.qd.je/163189/tvb1
 #EXTINF:-1 group-title="香港",ViuTV
-http://176868.cloud/e77bc69f0f23b9fc980f9a124365a0de/fa996e8069b62f620fc7423680a5d246/51812db3b2d70510fa143f236714711f/index.m3u8
-#EXTINF:-1 group-title="香港",ViuTV
 https://tv.jpower.cc.cd/cdn.qd.je/163189/viu
+#EXTINF:-1 group-title="香港",ViuTV
+http://176868.cloud/e77bc69f0f23b9fc980f9a124365a0de/fa996e8069b62f620fc7423680a5d246/51812db3b2d70510fa143f236714711f/index.m3u8
 #EXTINF:-1 group-title="澳门",澳視澳門
 http://176868.cloud/8a45825156f7fde7c8e9df4fa9dd640a/fa996e8069b62f620fc7423680a5d246/7154cf8e6707648fd76b0212e0e51772/index.m3u8
 #EXTINF:-1 group-title="澳门",澳視衛星
@@ -118,9 +118,9 @@ https://hami.gxdx.org/hami/1533.m3u8?key=0a91c689988e5000119015531abd677ea1ecaf0
 #EXTINF:-1 group-title="台湾",台視新聞
 http://38.64.72.148/hls/modn/list/4013/playlist.m3u8
 #EXTINF:-1 group-title="台湾",台視新聞
-http://50.7.38.210:8072/ttvnews_twn/playlist.m3u8?tid=m1edef566466e&ct=18603&tsum=391680939e45cff3dafd9a2dca2a06a8&st2=1607355890&
-#EXTINF:-1 group-title="台湾",台視新聞
 https://cc.qquu.bid/nas2-wireless/alt-stream/live1107.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
+#EXTINF:-1 group-title="台湾",台視新聞
+http://50.7.38.210:8072/ttvnews_twn/playlist.m3u8?tid=m1edef566466e&ct=18603&tsum=391680939e45cff3dafd9a2dca2a06a8&st2=1607355890&
 #EXTINF:-1 group-title="台湾",東森超視
 http://38.64.72.148/hls/modn/list/2013/playlist.m3u8
 #EXTINF:-1 group-title="台湾",東森超視
@@ -152,37 +152,37 @@ https://cc.qquu.bid/nas2-wireless/alt-stream/live1120.m3u8?key=XqVGqY6w4-aUy3ROc
 #EXTINF:-1 group-title="台湾",TVBS新聞台
 http://38.64.72.148/hls/modn/list/4027/playlist.m3u8
 #EXTINF:-1 group-title="台湾",TVBS新聞台
-http://176868.cloud/57d2525372878c8ee46694768630123d/fa996e8069b62f620fc7423680a5d246/4db2645f28d8ef1aaef2d48c3fb9417d/index.m3u8
-#EXTINF:-1 group-title="台湾",TVBS新聞台
 https://hami.gxdx.org/hami/1560.m3u8?key=0a91c689988e5000119015531abd677ea1ecaf0b674350d7&direct=1
+#EXTINF:-1 group-title="台湾",TVBS新聞台
+http://176868.cloud/57d2525372878c8ee46694768630123d/fa996e8069b62f620fc7423680a5d246/4db2645f28d8ef1aaef2d48c3fb9417d/index.m3u8
 #EXTINF:-1 group-title="台湾",東森新聞美洲台
 http://38.64.72.148/hls/modn/list/2003/playlist.m3u8
+#EXTINF:-1 group-title="台湾",台視
+https://cc.qquu.bid/nas2-hotel/stream/live1047.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
 #EXTINF:-1 group-title="台湾",台視
 http://176868.cloud/028bb512ccc49cdd714eab7df8065225/fa996e8069b62f620fc7423680a5d246/49be36df30cc6dbea9c263d56b3f9810/index.m3u8
 #EXTINF:-1 group-title="台湾",台視
 http://176868.cloud/243c9e14915fb2a5d6ebc557c4ad2209/fa996e8069b62f620fc7423680a5d246/db145090b721a6f1018532e1d3c00d4f/index.m3u8
-#EXTINF:-1 group-title="台湾",台視
-https://cc.qquu.bid/nas2-hotel/stream/live1047.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
 #EXTINF:-1 group-title="台湾",中視
 http://176868.cloud/2a0e217cdb1ed6ecfef34225eb092f2f/fa996e8069b62f620fc7423680a5d246/250cfd5a74d722107d29dc940f192bfd/index.m3u8
 #EXTINF:-1 group-title="台湾",中視
 http://176868.cloud/08a2085c0e05c4d5ab1d05db2ee28074/fa996e8069b62f620fc7423680a5d246/ce74badf1702fbfca09e1e0a9b75ab64/index.m3u8
 #EXTINF:-1 group-title="台湾",華視
+https://cc.qquu.bid/nas2-hotel/stream/live1049.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
+#EXTINF:-1 group-title="台湾",華視
 http://176868.cloud/6017f1c8e1f155205a8e604090b19cc7/fa996e8069b62f620fc7423680a5d246/849eac604024e96a0d4205850699e149/index.m3u8
 #EXTINF:-1 group-title="台湾",華視
 http://176868.cloud/e73fae088ce09a80cea0c9d41db96f19/fa996e8069b62f620fc7423680a5d246/62b6d30acf7405341b253323624d0852/index.m3u8
-#EXTINF:-1 group-title="台湾",華視
-https://cc.qquu.bid/nas2-hotel/stream/live1049.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
 #EXTINF:-1 group-title="台湾",民視
 http://176868.cloud/d02d6bd3778f4e312dec36bc9e10f09b/fa996e8069b62f620fc7423680a5d246/cf6a8342ac2e0053de2f28967d0aa91b/index.m3u8
 #EXTINF:-1 group-title="台湾",民視
 http://176868.cloud/60b6ddfeb938b2e8ce6a94d2d21c69be/fa996e8069b62f620fc7423680a5d246/b75359aa4d8ccb60f38e5f3e5e57ec9c/index.m3u8
 #EXTINF:-1 group-title="台湾",公視
-http://176868.cloud/7a9f7c73fbebce51ad3f979d1dd9ea8a/fa996e8069b62f620fc7423680a5d246/40619cae9d9bdccbbd2ecdcbb3dc1d31/index.m3u8
+https://cc.qquu.bid/nas2-hotel/stream/live1201.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
 #EXTINF:-1 group-title="台湾",公視
 http://50.7.38.210:8072/ctv_taiwan/playlist.m3u8
 #EXTINF:-1 group-title="台湾",公視
-https://cc.qquu.bid/nas2-hotel/stream/live1201.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
+http://176868.cloud/7a9f7c73fbebce51ad3f979d1dd9ea8a/fa996e8069b62f620fc7423680a5d246/40619cae9d9bdccbbd2ecdcbb3dc1d31/index.m3u8
 #EXTINF:-1 group-title="台湾",東森新聞
 http://sg.jjg.ccwu.cc/stream/live1014.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
 #EXTINF:-1 group-title="台湾",東森新聞
@@ -200,9 +200,9 @@ http://mobile.ccdntech.com/transcoder/_definst_/vod164_Live/live/playlist.m3u8
 #EXTINF:-1 group-title="台湾",唯心電視
 http://61.216.67.119:1935/wxtv/wxtv.stream/playlist.m3u8
 #EXTINF:-1 group-title="台湾",國會頻道
-http://176868.cloud/9c45e41535bd8817a1082589e76d9fbc/fa996e8069b62f620fc7423680a5d246/04921da99cb151b95aaad6c9c64b383d/index.m3u8
-#EXTINF:-1 group-title="台湾",國會頻道
 http://61.58.60.230:9319/live/123.m3u8
+#EXTINF:-1 group-title="台湾",國會頻道
+http://176868.cloud/9c45e41535bd8817a1082589e76d9fbc/fa996e8069b62f620fc7423680a5d246/04921da99cb151b95aaad6c9c64b383d/index.m3u8
 #EXTINF:-1 group-title="台湾",大立電視
 http://www.dalitv.com.tw:4568/live/dali/index.m3u8
 #EXTINF:-1 group-title="台湾",大立電視
@@ -222,45 +222,45 @@ https://cc.qquu.bid/nas2-hotel/stream/live1189.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvl
 #EXTINF:-1 group-title="台湾",年代MUCH
 http://176868.cloud/eb9a4c08c77ed333a3441b65ee50ebd7/fa996e8069b62f620fc7423680a5d246/d0f0ca524864a7c1d63be9d0d6e2c2d6/index.m3u8
 #EXTINF:-1 group-title="台湾",台視財經
-http://176868.cloud/94099d72bd0b79bdef8b703b20a1d3f2/fa996e8069b62f620fc7423680a5d246/e53d7b6ceffcd4824b86488ff1eb403d/index.m3u8
-#EXTINF:-1 group-title="台湾",台視財經
 https://cc.qquu.bid/nas2-wireless/alt-stream/live1108.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
+#EXTINF:-1 group-title="台湾",台視財經
+http://176868.cloud/94099d72bd0b79bdef8b703b20a1d3f2/fa996e8069b62f620fc7423680a5d246/e53d7b6ceffcd4824b86488ff1eb403d/index.m3u8
 #EXTINF:-1 group-title="台湾",中視新聞
 https://cc.qquu.bid/nas2-wireless/alt-stream/live1115.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
 #EXTINF:-1 group-title="台湾",中視新聞
 http://220.135.64.124:5050/of-4gtv-4gtv074/index.m3u8?proxy=true
 #EXTINF:-1 group-title="台湾",中天新聞台
-http://176868.cloud/aeed93cac9005bbb6bc120b8679bc59d/fa996e8069b62f620fc7423680a5d246/e2ff764744400c97a69b54c4c74a61c5/index.m3u8
-#EXTINF:-1 group-title="台湾",中天新聞台
 http://50.7.38.210:8072/ctinews/playlist.m3u8
-#EXTINF:-1 group-title="台湾",三立新聞
-http://176868.cloud/43abe81418544d52544890f358123c2c/fa996e8069b62f620fc7423680a5d246/81b587c2c65f0fe191fb02b01872602b/index.m3u8
+#EXTINF:-1 group-title="台湾",中天新聞台
+http://176868.cloud/aeed93cac9005bbb6bc120b8679bc59d/fa996e8069b62f620fc7423680a5d246/e2ff764744400c97a69b54c4c74a61c5/index.m3u8
 #EXTINF:-1 group-title="台湾",三立新聞
 http://sg.jjg.ccwu.cc/stream/live1016.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
-#EXTINF:-1 group-title="台湾",三立iNEWS
-http://176868.cloud/d06a7b5f898071db9d425c29bbd13284/fa996e8069b62f620fc7423680a5d246/9ff4b245d9281b512cc63402e03add1d/index.m3u8
+#EXTINF:-1 group-title="台湾",三立新聞
+http://176868.cloud/43abe81418544d52544890f358123c2c/fa996e8069b62f620fc7423680a5d246/81b587c2c65f0fe191fb02b01872602b/index.m3u8
 #EXTINF:-1 group-title="台湾",三立iNEWS
 http://50.7.38.210:8072/ctiasia_twn/playlist.m3u8
-#EXTINF:-1 group-title="台湾",非凡新聞台
-http://176868.cloud/490e8e043042c540b705af7559f2162c/fa996e8069b62f620fc7423680a5d246/4a76e50d45a3441980a0756653867cc8/index.m3u8
-#EXTINF:-1 group-title="台湾",非凡新聞台
-http://50.7.38.210:8072/feifannews_twn/playlist.m3u8
+#EXTINF:-1 group-title="台湾",三立iNEWS
+http://176868.cloud/d06a7b5f898071db9d425c29bbd13284/fa996e8069b62f620fc7423680a5d246/9ff4b245d9281b512cc63402e03add1d/index.m3u8
 #EXTINF:-1 group-title="台湾",非凡新聞台
 https://cc.qquu.bid/nas2-hotel/stream/live1013.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
 #EXTINF:-1 group-title="台湾",非凡新聞台
+http://50.7.38.210:8072/feifannews_twn/playlist.m3u8
+#EXTINF:-1 group-title="台湾",非凡新聞台
+http://176868.cloud/490e8e043042c540b705af7559f2162c/fa996e8069b62f620fc7423680a5d246/4a76e50d45a3441980a0756653867cc8/index.m3u8
+#EXTINF:-1 group-title="台湾",非凡新聞台
 http://176868.cloud/e2211ccd983bdb0f0972f7c76e9f4aef/fa996e8069b62f620fc7423680a5d246/e6a37e0425900d3045807814c078aeb7/index.m3u8
 #EXTINF:-1 group-title="台湾",非凡商業台
-http://176868.cloud/98376af3be7dd6b2c740f661155e8283/fa996e8069b62f620fc7423680a5d246/a5b2f383ab7313459918e99e52ff4e15/index.m3u8
-#EXTINF:-1 group-title="台湾",非凡商業台
 https://cc.qquu.bid/nas2-hotel/stream/live1012.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
+#EXTINF:-1 group-title="台湾",非凡商業台
+http://176868.cloud/98376af3be7dd6b2c740f661155e8283/fa996e8069b62f620fc7423680a5d246/a5b2f383ab7313459918e99e52ff4e15/index.m3u8
 #EXTINF:-1 group-title="台湾",寰宇新聞台
 http://sg.jjg.ccwu.cc/stream/live1222.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
+#EXTINF:-1 group-title="台湾",寰宇新聞台
+http://50.7.38.210:8072/huanyuxinwen_twn/playlist.m3u8
 #EXTINF:-1 group-title="台湾",寰宇新聞台
 http://176868.cloud/58083007c69ee56e87a72d2c50837bac/fa996e8069b62f620fc7423680a5d246/e0e7bec52e4bff323411e10f2cdc35d4/index.m3u8
 #EXTINF:-1 group-title="台湾",寰宇新聞台
 http://176868.cloud/7ad5a14f474d030e677f6cd609836b61/fa996e8069b62f620fc7423680a5d246/4253501ad849016b4a33bf301b1e2c44/index.m3u8
-#EXTINF:-1 group-title="台湾",寰宇新聞台
-http://50.7.38.210:8072/huanyuxinwen_twn/playlist.m3u8
 #EXTINF:-1 group-title="台湾",寰宇新聞台灣台
 http://176868.cloud/332f1f75f3f970b746f817657977b819/fa996e8069b62f620fc7423680a5d246/3f29d759ace22f8a4e592f4c5ca2a65d/index.m3u8
 #EXTINF:-1 group-title="台湾",寰宇財經台
@@ -308,9 +308,9 @@ http://176868.cloud/0579dfb62017ca04f0d5b73a396e5157/fa996e8069b62f620fc7423680a
 #EXTINF:-1 group-title="台湾",GOOD2
 http://live-350k.streamingfast.net/hls-live/goodtv/_definst_/liveevent/live-ch2-1.m3u8
 #EXTINF:-1 group-title="台湾",龙华經典
-http://176868.cloud/baf9b3fdd0797668146e24c36d4bd8b4/fa996e8069b62f620fc7423680a5d246/7abfc6d366fd152db07ad49b38c23a63/index.m3u8
-#EXTINF:-1 group-title="台湾",龙华經典
 http://62.210.89.250:24696/?id=f3f86d3cb80bf57c
+#EXTINF:-1 group-title="台湾",龙华經典
+http://176868.cloud/baf9b3fdd0797668146e24c36d4bd8b4/fa996e8069b62f620fc7423680a5d246/7abfc6d366fd152db07ad49b38c23a63/index.m3u8
 #EXTINF:-1 group-title="台湾",龙华偶像
 http://176868.cloud/3e3bc722f9d8a3db8db41762cdd95335/fa996e8069b62f620fc7423680a5d246/48777be8f187f0682f2aaf0d3f364bea/index.m3u8
 #EXTINF:-1 group-title="台湾",龙华日韓
@@ -342,9 +342,9 @@ http://63.141.230.178:82/gslb/zbdq5.m3u8?id=cctv2hd
 #EXTINF:-1 group-title="国内",CCTV-2 财经
 http://74.91.26.218:82/live/cctv2hd.m3u8
 #EXTINF:-1 group-title="国内",CCTV-3 综艺
-http://107.150.60.122/live/cctv3hd.m3u8
-#EXTINF:-1 group-title="国内",CCTV-3 综艺
 http://38.64.72.148/hls/modn/list/2008/playlist.m3u8
+#EXTINF:-1 group-title="国内",CCTV-3 综艺
+http://107.150.60.122/live/cctv3hd.m3u8
 #EXTINF:-1 group-title="国内",CCTV-3 综艺
 http://69.30.245.50/live/cctv3.m3u8
 #EXTINF:-1 group-title="国内",CCTV-4 中文国际
