@@ -1,4 +1,4 @@
-#EXTM3U version="20261224"
+#EXTM3U version="20261225"
 #EXTINF:-1 group-title="香港",HOY TV
 https://cdn5.163189.xyz/live/hoy/stream.m3u8
 #EXTINF:-1 group-title="香港",明珠台
@@ -361,6 +361,18 @@ http://176868.cloud/4f6062c032827de98a60615817266db0/fa996e8069b62f620fc7423680a
 https://cdn3.indevs.in/stream/live/aod/
 #EXTINF:-1 group-title="台湾",Astro AOD
 http://176868.cloud/9e1f728395e0c9ae636b95706195cce3/fa996e8069b62f620fc7423680a5d246/77651117f528ed191c00f9464ad84f5b/index.m3u8
+#EXTINF:-1 group-title="台湾",HBO HD
+http://50.7.38.210:8072/hbohd_twn/playlist.m3u8?tid=m1edef566466e&ct=18603&tsum=af9f63e3ce17d907fc75fc549b2b88c4&st2=1607359673&ss=fb6fb6091c683a55e8a064f9ba1f0a8c
+#EXTINF:-1 group-title="台湾",HBO HD
+https://cdn.metvbox.stream/v2/live/hv5gxvmgu90u/b490f5a4578e0e98/476974.m3u8
+#EXTINF:-1 group-title="台湾",HBO強檔
+http://50.7.38.210:8072/hbohits_twn/playlist.m3u8?tid=ma34564be88dc14041284&ct=17874&tsum=4c27530a08ffe34dd956619fd0f36a22
+#EXTINF:-1 group-title="台湾",HBO原創
+http://50.7.38.210:8072/hbosignature_twn/playlist.m3u8?tid=m48ee99a5dacb15948906&ct=17874&tsum=3d127801d49fa098b4118400117b4fbb
+#EXTINF:-1 group-title="台湾",Cinemax HD
+http://50.7.38.210:8072/cinemax_twn/playlist.m3u8?tid=mf18038aaba6311485855&ct=17874&tsum=63ee6bcdb705ee72ea3d0f0d84ed6df1
+#EXTINF:-1 group-title="台湾",Cinemax HD
+http://sg.jjg.ccwu.cc/stream/live1030.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
 #EXTINF:-1 group-title="国内",CCTV-1 综合
 https://cdn6.cc.cd/163189/cctv1
 #EXTINF:-1 group-title="国内",CCTV-1 综合
