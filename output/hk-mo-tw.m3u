@@ -1,4 +1,4 @@
-#EXTM3U version="20261221"
+#EXTM3U version="20261222"
 #EXTINF:-1 group-title="香港",HOY TV
 https://cdn5.163189.xyz/live/hoy/stream.m3u8
 #EXTINF:-1 group-title="香港",HOY TV
@@ -60,6 +60,8 @@ https://tv.jpower.cc.cd/cdn.qd.je/163189/viu
 #EXTINF:-1 group-title="香港",ViuTV
 http://176868.cloud/e77bc69f0f23b9fc980f9a124365a0de/fa996e8069b62f620fc7423680a5d246/51812db3b2d70510fa143f236714711f/index.m3u8
 #EXTINF:-1 group-title="澳门",澳視澳門
+https://globallive.tdm.com.mo/ch1/ch1.live/playlist.m3u8
+#EXTINF:-1 group-title="澳门",澳視澳門
 http://176868.cloud/8a45825156f7fde7c8e9df4fa9dd640a/fa996e8069b62f620fc7423680a5d246/7154cf8e6707648fd76b0212e0e51772/index.m3u8
 #EXTINF:-1 group-title="澳门",澳視衛星
 https://globallive.tdm.com.mo/ch3/ch3.live/playlist.m3u8
@@ -105,6 +107,8 @@ https://tv.jpower.cc.cd/cdn6.cc.cd/163189/tvbd
 https://cdn.qd.je/163189/tvbd
 #EXTINF:-1 group-title="香港",黄金华剧台
 https://10.fast.hidns.vip/163189/hjhjt/
+#EXTINF:-1 group-title="澳门",澳視體育
+https://globallive.tdm.com.mo/ch4/sport_ch4.live/playlist.m3u8
 #EXTINF:-1 group-title="澳门",澳視體育
 http://176868.cloud/11cfda65dd6ed9fad6d23fd55f909bce/fa996e8069b62f620fc7423680a5d246/524be06299c48dd5e867aa3d1fa0f4c0/index.m3u8
 #EXTINF:-1 group-title="澳门",澳視綜藝
