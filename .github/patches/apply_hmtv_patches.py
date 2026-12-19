@@ -10072,3 +10072,387 @@ _t53 = _p53.read_text()
 for _needle53 in ["homeFocusRebind", "R.id.hmtv_home_now_playing", "noteHomeFocusReturnCardId"]:
     assert _needle53 in _t53, "v1.0.53-next: UserFragment missing " + _needle53
 print("v1.0.53-next patch OK")
+
+# ================= HMTV v1.0.56-next (2026-12-19, 待构建) =================
+# 背景：用户手机 5G 直连 cfg/dl.jpower.cc.cd 连接重置，App 无备用通道；
+# 手动粘贴备用地址走不通（粘贴不进、按钮点击被键盘吃）。修三件：
+# 1) 配置主备自动切换：CONFIG_MIRRORS = [cfg 主, fastly jsDelivr 备]，
+#    备配置在仓库 output/tvbox-config.json（lives 已指 fastly 台单）。
+#    网络错误/非200/解析失败都切下一条；手动改过的地址不覆盖，
+#    手动地址失败也依次试内置主备（存的地址不动，缓存仍按原地址键）；
+#    全部失败才退磁盘缓存保旧台单，不清空（既有规矩）。
+#    注：v1.0.25r 曾因 jsDelivr 旧配置移除镜像；这次备配置/台单已同步
+#    仓库 output/ 并验证为新版，且只作 cfg 失败时的备用。
+# 2) 更新检查备用：latest.json 主 dl、备 fastly jsDelivr 仓库 output/；
+#    APK 下载白名单放宽 dl + GitHub Release 两前缀（jsDelivr 单文件
+#    20MB 上限装不了 47MB APK，下载备用走 GitHub）；清单 files 可带
+#    fallbackUrl（兼容 backupUrl）备用下载地址，主失败/校验失败试备，
+#    无备用字段的现清单照常可用。
+# 3) 配置对话框：按钮 focusableInTouchMode=true 触摸一次触发；打开不
+#    自动拉键盘（初始焦点保存按钮，遥控方向键可进输入框）；布局包
+#    ScrollView 防键盘遮挡；保存点击即时反馈（文字变保存中+禁用防连点，
+#    不合法恢复）。
+# 锚点全部对 v1.0.53-next 段产出的最终文本（2026-12-19 干净克隆实跑核对）。
+
+def _rep56(t, old, new, label):
+    assert t.count(old) == 1, "v1.0.56-next anchor not found or not unique: " + label
+    return t.replace(old, new, 1)
+
+# ---------- 1. ApiConfig：配置主备自动切换 ----------
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+t = read(p)
+# 1a. 镜像表加 fastly 备用（仓库 output/，与台单同步维护）
+t = _rep56(t,
+    '            {HMTV_DEFAULT_API_URL, "https://cfg.jpower.cc.cd/", "Cloudflare"},\n    };',
+    '            {HMTV_DEFAULT_API_URL, "https://cfg.jpower.cc.cd/", "Cloudflare"},\n'
+    '            {"https://fastly.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/output/tvbox-config.json", "https://fastly.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/output/", "fastly"},\n'
+    '    };',
+    "ApiConfig CONFIG_MIRRORS add fastly")
+# 1b. resolveMirrorUrl：按下标取镜像（手动地址 fallback 时下标>=0 也走镜像）
+t = _rep56(t,
+    """    private String resolveMirrorUrl(String apiUrl) {
+        if (isOurConfigUrl(apiUrl) && configMirrorIndex < CONFIG_MIRRORS.length) {
+            return CONFIG_MIRRORS[configMirrorIndex][0];
+        }
+        return apiUrl;
+    }""",
+    """    private String resolveMirrorUrl(String apiUrl) {
+        // HMTV v1.0.56: 下标 -1 = 正在试用户手动地址本身；>=0 = 试内置镜像。
+        if (configMirrorIndex >= 0 && configMirrorIndex < CONFIG_MIRRORS.length) {
+            return CONFIG_MIRRORS[configMirrorIndex][0];
+        }
+        return apiUrl;
+    }""",
+    "ApiConfig resolveMirrorUrl")
+# 1c. resolveMirrorLivesPrefix：下标 -1 防越界
+t = _rep56(t,
+    """    private String resolveMirrorLivesPrefix() {
+        if (configMirrorIndex < CONFIG_MIRRORS.length) {
+            return CONFIG_MIRRORS[configMirrorIndex][1];
+        }
+        return LIVES_PREFIX;
+    }""",
+    """    private String resolveMirrorLivesPrefix() {
+        if (configMirrorIndex >= 0 && configMirrorIndex < CONFIG_MIRRORS.length) {
+            return CONFIG_MIRRORS[configMirrorIndex][1];
+        }
+        return LIVES_PREFIX;
+    }""",
+    "ApiConfig resolveMirrorLivesPrefix")
+# 1d. loadConfig 分发：内置地址从其下标起试，手动地址下标 -1 先试本身
+t = _rep56(t,
+    """        configMirrorIndex = 0;
+        if (isOurConfigUrl(apiUrl)) {
+            for (int i = 0; i < CONFIG_MIRRORS.length; i++) {
+                if (apiUrl.trim().equals(CONFIG_MIRRORS[i][0])) { configMirrorIndex = i; break; }
+            }
+        }
+        fetchConfig(apiUrl, useCache, callback);""",
+    """        // HMTV v1.0.56: 内置地址从其镜像下标起试、失败往后切；手动地址
+        // 下标 -1 先试本身，失败再依次试内置主备，存的地址不改动。
+        configMirrorIndex = -1;
+        if (isOurConfigUrl(apiUrl)) {
+            for (int i = 0; i < CONFIG_MIRRORS.length; i++) {
+                if (apiUrl.trim().equals(CONFIG_MIRRORS[i][0])) { configMirrorIndex = i; break; }
+            }
+        }
+        fetchConfig(apiUrl, useCache, callback);""",
+    "ApiConfig loadConfig mirror dispatch")
+# 1e. 缓存首读：首试（手动 -1 或主镜像 0）才读缓存，切备用时不读
+t = _rep56(t,
+    "        if (useCache && configMirrorIndex == 0 && cache.exists()) {",
+    "        if (useCache && configMirrorIndex <= 0 && cache.exists()) {",
+    "ApiConfig fetchConfig cache first-try")
+# 1f. 解析失败（非200 错页/坏 JSON）先切下一条镜像，再退缓存保旧台单
+t = _rep56(t,
+    """                        } catch (Throwable th) {
+                            th.printStackTrace();
+                            // HMTV v1.0.32: 新配置解析失败时退回磁盘缓存，保住旧台单。""",
+    """                        } catch (Throwable th) {
+                            th.printStackTrace();
+                            // HMTV v1.0.56: 解析失败先切下一条内置镜像再说。
+                            if (configMirrorIndex + 1 < CONFIG_MIRRORS.length) {
+                                configMirrorIndex++;
+                                fetchConfig(apiUrl, useCache, callback);
+                                return;
+                            }
+                            // HMTV v1.0.32: 新配置解析失败时退回磁盘缓存，保住旧台单。""",
+    "ApiConfig fetchConfig parse-fail mirror retry")
+# 1g. 网络错误：手动地址也切内置主备（去掉 isOurConfigUrl 门）
+t = _rep56(t,
+    """                        if (isOurConfigUrl(apiUrl) && configMirrorIndex + 1 < CONFIG_MIRRORS.length) {
+                            configMirrorIndex++;
+                            fetchConfig(apiUrl, useCache, callback);
+                            return;
+                        }""",
+    """                        // HMTV v1.0.56: 网络失败切下一条内置镜像（手动地址亦然）。
+                        if (configMirrorIndex + 1 < CONFIG_MIRRORS.length) {
+                            configMirrorIndex++;
+                            fetchConfig(apiUrl, useCache, callback);
+                            return;
+                        }""",
+    "ApiConfig fetchConfig error mirror retry")
+# 1h. convertResponse 前缀替换：走镜像时都替换（手动 fallback 亦然）
+t = _rep56(t,
+    """                        if (isOurConfigUrl(apiUrl)) {
+                            result = result.replace(LIVES_PREFIX, resolveMirrorLivesPrefix());
+                        }""",
+    """                        if (configMirrorIndex >= 0) {
+                            result = result.replace(LIVES_PREFIX, resolveMirrorLivesPrefix());
+                        }""",
+    "ApiConfig convertResponse lives prefix")
+write(p, t)
+print("ApiConfig: config primary/backup auto-switch (v1.0.56-next)")
+
+# ---------- 2. Updater：清单备用 + 下载备用 ----------
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/Updater.java")
+t = read(p)
+# 2a. 清单主备 + 下载白名单两前缀
+t = _rep56(t,
+    """    private static final String MANIFEST_URL = "https://dl.jpower.cc.cd/latest.json";
+    private static final String ALLOWED_PREFIX = "https://dl.jpower.cc.cd/";""",
+    """    // HMTV v1.0.56: 清单主备（dl 不通时查仓库 output/ 的 fastly 镜像）；
+    // APK 下载白名单 dl + GitHub Release（jsDelivr 装不了 47MB APK）。
+    private static final String[] MANIFEST_URLS = {
+            "https://dl.jpower.cc.cd/latest.json",
+            "https://fastly.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/output/latest.json"
+    };
+    private static final String[] ALLOWED_PREFIXES = {
+            "https://dl.jpower.cc.cd/",
+            "https://github.com/Jwtpower/tvbox-hk-mo/releases/"
+    };
+
+    private static boolean isAllowedDownloadUrl(String url) {
+        if (url == null) return false;
+        for (String prefix : ALLOWED_PREFIXES) {
+            if (url.startsWith(prefix)) return true;
+        }
+        return false;
+    }""",
+    "Updater manifest urls + allowed prefixes")
+# 2b. 检查：依次试主备清单，任一解析出 versionCode>0 即用
+t = _rep56(t,
+    """            try {
+                String url = MANIFEST_URL + "?t=" + System.currentTimeMillis();
+                String jsonContent = OkHttpUtil.string(url, "update", null);
+                if (jsonContent == null || jsonContent.isEmpty()) return null;
+                JSONObject json = new JSONObject(jsonContent);""",
+    """            for (String manifestUrl : MANIFEST_URLS) {
+              try {
+                String url = manifestUrl + "?t=" + System.currentTimeMillis();
+                String jsonContent = OkHttpUtil.string(url, "update", null);
+                if (jsonContent == null || jsonContent.isEmpty()) continue;
+                JSONObject json = new JSONObject(jsonContent);
+                if (json.optInt("versionCode", 0) <= 0) continue;""",
+    "Updater check manifest loop head")
+t = _rep56(t,
+    """                return info;
+            } catch (Throwable th) {
+                th.printStackTrace();
+                return null;
+            }""",
+    """                return info;
+              } catch (Throwable th) {
+                th.printStackTrace();
+                // 主清单失败试备用清单，全失败才返回 null。
+              }
+            }
+            return null;""",
+    "Updater check manifest loop tail")
+# 2c. files 解析：主 url + fallbackUrl/backupUrl 备用（白名单校验两者）
+t = _rep56(t,
+    """                            String fileUrl = f.optString("url", "");
+                            if (!fileUrl.startsWith(ALLOWED_PREFIX)) continue;
+                            info.apkUrl = fileUrl;""",
+    """                            String fileUrl = f.optString("url", "");
+                            if (!isAllowedDownloadUrl(fileUrl)) continue;
+                            info.apkUrl = fileUrl;
+                            String fallbackUrl = f.optString("fallbackUrl", "");
+                            if (fallbackUrl.isEmpty()) fallbackUrl = f.optString("backupUrl", "");
+                            info.apkFallbackUrl = isAllowedDownloadUrl(fallbackUrl) ? fallbackUrl : "";""",
+    "Updater files fallback url")
+t = _rep56(t,
+    """                info.apkUrl = "";
+                info.size = 0;""",
+    """                info.apkUrl = "";
+                info.apkFallbackUrl = "";
+                info.size = 0;""",
+    "Updater info fallback init")
+# 2d. 下载：主失败/校验失败试备用地址（同一 size/SHA256 校验）
+t = _rep56(t,
+    """    private void downloadApk(final UpdateInfo info) {
+        if (downloading) return;
+        if (info.apkUrl == null || !info.apkUrl.startsWith(ALLOWED_PREFIX)) {
+            ToastHelper.show("下载地址不合法");
+            return;
+        }
+        downloading = true;
+        downloadCancelled = false;
+        if (updateDialog != null) updateDialog.setDownloading(true);""",
+    """    private void downloadApk(final UpdateInfo info) {
+        downloadApk(info, info == null ? null : info.apkUrl, false);
+    }
+
+    private void downloadApk(final UpdateInfo info, final String downloadUrl, final boolean triedFallback) {
+        if (downloading) return;
+        if (!isAllowedDownloadUrl(downloadUrl)) {
+            ToastHelper.show("下载地址不合法");
+            return;
+        }
+        downloading = true;
+        downloadCancelled = false;
+        if (updateDialog != null) updateDialog.setDownloading(true);""",
+    "Updater downloadApk fallback signature")
+t = _rep56(t,
+    "        OkGo.<File>get(info.apkUrl)",
+    "        OkGo.<File>get(downloadUrl)",
+    "Updater download url param")
+t = _rep56(t,
+    """                                        } else {
+                                            deletePart();
+                                            if (updateDialog != null) updateDialog.setDownloading(false);
+                                            ToastHelper.show("下载校验失败，请重试");
+                                        }""",
+    """                                        } else {
+                                            deletePart();
+                                            // HMTV v1.0.56: 主地址校验失败试备用地址。
+                                            if (!triedFallback && isAllowedDownloadUrl(info.apkFallbackUrl)) {
+                                                downloadApk(info, info.apkFallbackUrl, true);
+                                                return;
+                                            }
+                                            if (updateDialog != null) updateDialog.setDownloading(false);
+                                            ToastHelper.show("下载校验失败，请重试");
+                                        }""",
+    "Updater verify-fail fallback retry")
+t = _rep56(t,
+    """                    public void onError(Response<File> response) {
+                        downloading = false;
+                        deletePart();
+                        if (downloadCancelled) return;
+                        if (updateDialog != null) updateDialog.setDownloading(false);""",
+    """                    public void onError(Response<File> response) {
+                        downloading = false;
+                        deletePart();
+                        if (downloadCancelled) return;
+                        // HMTV v1.0.56: 主地址下载失败试备用地址。
+                        if (!triedFallback && isAllowedDownloadUrl(info.apkFallbackUrl)) {
+                            downloadApk(info, info.apkFallbackUrl, true);
+                            return;
+                        }
+                        if (updateDialog != null) updateDialog.setDownloading(false);""",
+    "Updater download-error fallback retry")
+t = _rep56(t,
+    """        String apkUrl;
+        long size;""",
+    """        String apkUrl;
+        String apkFallbackUrl;
+        long size;""",
+    "Updater UpdateInfo fallback field")
+write(p, t)
+print("Updater: manifest backup + download fallback (v1.0.56-next)")
+
+# ---------- 3. SettingActivity：配置对话框触摸/键盘/滚动/反馈 ----------
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/SettingActivity.java")
+t = read(p)
+# 3a. 按钮触摸一次触发（不再只移焦点）
+t = _rep56(t,
+    "        button.setFocusableInTouchMode(false);",
+    "        button.setFocusableInTouchMode(true); // HMTV v1.0.56: 触摸一次触发，不被键盘/焦点吃掉",
+    "SettingActivity config button touch focus")
+# 3b. 输入框长按粘贴菜单明确打开
+t = _rep56(t,
+    """            input.setFocusable(true);
+            input.setFocusableInTouchMode(true);""",
+    """            input.setFocusable(true);
+            input.setFocusableInTouchMode(true);
+            input.setLongClickable(true); // HMTV v1.0.56: 长按粘贴菜单可用""",
+    "SettingActivity config input long-click paste")
+# 3c. 保存点击即时反馈 + 防连点，不合法恢复
+t = _rep56(t,
+    """                public void onClick(android.view.View v) {
+                    try {
+                        String raw = input.getText() == null ? "" : input.getText().toString();""",
+    """                public void onClick(android.view.View v) {
+                    // HMTV v1.0.56: 点击即时反馈，防连点。
+                    saveBtn.setText("保存中…");
+                    saveBtn.setEnabled(false);
+                    try {
+                        String raw = input.getText() == null ? "" : input.getText().toString();""",
+    "SettingActivity save click feedback")
+t = _rep56(t,
+    """                            input.requestFocus();
+                            input.selectAll();
+                            return;""",
+    """                            saveBtn.setText("保存并重新拉取");
+                            saveBtn.setEnabled(true);
+                            input.requestFocus();
+                            input.selectAll();
+                            return;""",
+    "SettingActivity save invalid restore")
+t = _rep56(t,
+    """                    } catch (Throwable th) {
+                        com.github.tvbox.osc.api.ApiConfig.noteConfigDiag("manual-config-save-failed");""",
+    """                    } catch (Throwable th) {
+                        saveBtn.setText("保存并重新拉取");
+                        saveBtn.setEnabled(true);
+                        com.github.tvbox.osc.api.ApiConfig.noteConfigDiag("manual-config-save-failed");""",
+    "SettingActivity save exception restore")
+# 3d. 布局包 ScrollView 防键盘遮挡
+t = _rep56(t,
+    """            android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(SettingActivity.this)
+                    .setTitle("配置管理")
+                    .setView(box)""",
+    """            // HMTV v1.0.56: ScrollView 包裹，键盘弹起时按钮可滚动到达。
+            android.widget.ScrollView scroll = new android.widget.ScrollView(SettingActivity.this);
+            scroll.addView(box);
+            android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(SettingActivity.this)
+                    .setTitle("配置管理")
+                    .setView(scroll)""",
+    "SettingActivity config dialog ScrollView")
+# 3e. 打开不自动拉键盘：初始焦点保存按钮，遥控上键进输入框
+t = _rep56(t,
+    """            dialog.show();
+            input.post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        input.requestFocus();
+                        input.setSelection(input.getText() == null ? 0 : input.getText().length());
+                    } catch (Throwable ignored) {}
+                }
+            });""",
+    """            dialog.show();
+            // HMTV v1.0.56: 不自动聚焦输入框（不拉键盘盖按钮）；初始焦点
+            // 保存按钮，遥控上键进输入框，触摸点输入框再出键盘。
+            saveBtn.post(new Runnable() {
+                @Override
+                public void run() {
+                    try { saveBtn.requestFocus(); } catch (Throwable ignored) {}
+                }
+            });""",
+    "SettingActivity config dialog no auto keyboard")
+write(p, t)
+print("SettingActivity: config dialog touch/keyboard/scroll/feedback (v1.0.56-next)")
+
+# ---------- 4. 收尾断言 ----------
+_p56 = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+_t56 = _p56.read_text()
+for _needle56 in ["fastly.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/output/tvbox-config.json",
+                  "configMirrorIndex = -1", "configMirrorIndex <= 0"]:
+    assert _needle56 in _t56, "v1.0.56-next: ApiConfig missing " + _needle56
+assert "isOurConfigUrl(apiUrl) && configMirrorIndex + 1" not in _t56, \
+    "v1.0.56-next: manual-address mirror gate still present"
+_p56 = pathlib.Path("app/src/main/java/com/github/tvbox/osc/Updater.java")
+_t56 = _p56.read_text()
+for _needle56 in ["fastly.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/output/latest.json",
+                  "github.com/Jwtpower/tvbox-hk-mo/releases/",
+                  "isAllowedDownloadUrl", "apkFallbackUrl", "MANIFEST_URLS"]:
+    assert _needle56 in _t56, "v1.0.56-next: Updater missing " + _needle56
+assert "ALLOWED_PREFIX" not in _t56.replace("ALLOWED_PREFIXES", ""), \
+    "v1.0.56-next: Updater old ALLOWED_PREFIX still present"
+assert "MANIFEST_URL +" not in _t56, "v1.0.56-next: Updater old MANIFEST_URL still present"
+_p56 = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/SettingActivity.java")
+_t56 = _p56.read_text()
+for _needle56 in ["button.setFocusableInTouchMode(true)", "ScrollView", "保存中…"]:
+    assert _needle56 in _t56, "v1.0.56-next: SettingActivity missing " + _needle56
+print("v1.0.56-next patch OK")

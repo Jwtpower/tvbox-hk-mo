@@ -57,6 +57,8 @@ jobs:
           grep -n "com.jwtpower.hkbox\|signingConfig signingConfigs.release" app/build.gradle
           grep -n "GITHUB_RUN_NUMBER" app/build.gradle
           grep -n "dl.jpower.cc.cd/latest.json" app/src/main/java/com/github/tvbox/osc/Updater.java
+          grep -n "fastly.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/output/latest.json" app/src/main/java/com/github/tvbox/osc/Updater.java
+          grep -n "fastly.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/output/tvbox-config.json" app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java
           grep -n "SUPPORTED_ABIS" app/src/main/java/com/github/tvbox/osc/Updater.java
           ! grep -n "api.github.com\|xunlei\|Xunlei" app/src/main/java/com/github/tvbox/osc/Updater.java app/src/main/java/com/github/tvbox/osc/ui/dialog/UpdateDialog.java
           grep -c 'screenOrientation="sensor"' app/src/main/AndroidManifest.xml
