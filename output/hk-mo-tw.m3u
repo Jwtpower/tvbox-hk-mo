@@ -1,4 +1,4 @@
-#EXTM3U version="20261222"
+#EXTM3U version="20261223"
 #EXTINF:-1 group-title="香港",HOY TV
 https://cdn5.163189.xyz/live/hoy/stream.m3u8
 #EXTINF:-1 group-title="香港",HOY TV
@@ -59,6 +59,8 @@ https://cdn.qd.je/163189/tvb1
 https://tv.jpower.cc.cd/cdn.qd.je/163189/viu
 #EXTINF:-1 group-title="香港",ViuTV
 http://176868.cloud/e77bc69f0f23b9fc980f9a124365a0de/fa996e8069b62f620fc7423680a5d246/51812db3b2d70510fa143f236714711f/index.m3u8
+#EXTINF:-1 group-title="澳门",澳視澳門
+http://43.143.112.172:8168/fytv/live.php?uid=13600944913&ukey=123456&id=9&s=2
 #EXTINF:-1 group-title="澳门",澳視澳門
 https://globallive.tdm.com.mo/ch1/ch1.live/playlist.m3u8
 #EXTINF:-1 group-title="澳门",澳視澳門
@@ -170,6 +172,8 @@ http://176868.cloud/028bb512ccc49cdd714eab7df8065225/fa996e8069b62f620fc7423680a
 #EXTINF:-1 group-title="台湾",台視
 http://176868.cloud/243c9e14915fb2a5d6ebc557c4ad2209/fa996e8069b62f620fc7423680a5d246/db145090b721a6f1018532e1d3c00d4f/index.m3u8
 #EXTINF:-1 group-title="台湾",中視
+http://50.7.38.210:8072/zhongshihd_twn/playlist.m3u8
+#EXTINF:-1 group-title="台湾",中視
 http://176868.cloud/2a0e217cdb1ed6ecfef34225eb092f2f/fa996e8069b62f620fc7423680a5d246/250cfd5a74d722107d29dc940f192bfd/index.m3u8
 #EXTINF:-1 group-title="台湾",中視
 http://176868.cloud/08a2085c0e05c4d5ab1d05db2ee28074/fa996e8069b62f620fc7423680a5d246/ce74badf1702fbfca09e1e0a9b75ab64/index.m3u8
@@ -179,6 +183,10 @@ https://cc.qquu.bid/nas2-hotel/stream/live1049.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvl
 http://176868.cloud/6017f1c8e1f155205a8e604090b19cc7/fa996e8069b62f620fc7423680a5d246/849eac604024e96a0d4205850699e149/index.m3u8
 #EXTINF:-1 group-title="台湾",華視
 http://176868.cloud/e73fae088ce09a80cea0c9d41db96f19/fa996e8069b62f620fc7423680a5d246/62b6d30acf7405341b253323624d0852/index.m3u8
+#EXTINF:-1 group-title="台湾",民視
+http://50.7.38.210:8072/ftvhd_taiwan/playlist.m3u8
+#EXTINF:-1 group-title="台湾",民視
+http://62.210.89.250:24696/?id=99e4f49a931ce6f3
 #EXTINF:-1 group-title="台湾",民視
 http://176868.cloud/d02d6bd3778f4e312dec36bc9e10f09b/fa996e8069b62f620fc7423680a5d246/cf6a8342ac2e0053de2f28967d0aa91b/index.m3u8
 #EXTINF:-1 group-title="台湾",民視
@@ -318,9 +326,15 @@ http://62.210.89.250:24696/?id=f3f86d3cb80bf57c
 #EXTINF:-1 group-title="台湾",龙华經典
 http://176868.cloud/baf9b3fdd0797668146e24c36d4bd8b4/fa996e8069b62f620fc7423680a5d246/7abfc6d366fd152db07ad49b38c23a63/index.m3u8
 #EXTINF:-1 group-title="台湾",龙华偶像
+http://62.210.89.250:24696/?id=c704d05c7abe35c0
+#EXTINF:-1 group-title="台湾",龙华偶像
 http://176868.cloud/3e3bc722f9d8a3db8db41762cdd95335/fa996e8069b62f620fc7423680a5d246/48777be8f187f0682f2aaf0d3f364bea/index.m3u8
 #EXTINF:-1 group-title="台湾",龙华日韓
+https://hrtv.118138.xyz/hr/6b6Z5Y2O5pel6Z-p.m3u8
+#EXTINF:-1 group-title="台湾",龙华日韓
 http://176868.cloud/635770ec50350832646c8722e2d733fe/fa996e8069b62f620fc7423680a5d246/baced9c5e5d0962c249150b7fb96c5cd/index.m3u8
+#EXTINF:-1 group-title="台湾",龙华戲劇
+http://62.210.89.250:24696/?id=4618c3ef8187000c
 #EXTINF:-1 group-title="台湾",龙华戲劇
 http://176868.cloud/50ba5e163c427b91a3a2cd6390a5348d/fa996e8069b62f620fc7423680a5d246/a278b3faaf65b9c90d94a9eee5e0b015/index.m3u8
 #EXTINF:-1 group-title="台湾",龙华洋片
@@ -328,11 +342,19 @@ http://176868.cloud/4b6f2eedc94fc31ec5d4b210d1980980/fa996e8069b62f620fc7423680a
 #EXTINF:-1 group-title="台湾",龙华卡通
 http://62.210.89.250:24696/?id=c440486105dc4688
 #EXTINF:-1 group-title="台湾",Astro 歡喜台
+https://cdn3.indevs.in/stream/live/hxt/
+#EXTINF:-1 group-title="台湾",Astro 歡喜台
 http://176868.cloud/ed761cf0f9ffd2c636b5da5c7a3a7ce7/fa996e8069b62f620fc7423680a5d246/eb4eb24783e4ee362f60d270e9c52449/index.m3u8
+#EXTINF:-1 group-title="台湾",Astro 愛奇藝
+https://cdn3.indevs.in/stream/live/iqiyi/
 #EXTINF:-1 group-title="台湾",Astro 愛奇藝
 http://176868.cloud/9faadebd1700ca9577cbf6f7769b47f8/fa996e8069b62f620fc7423680a5d246/108e86c82f9e2de4259b4679bb2203e9/index.m3u8
 #EXTINF:-1 group-title="台湾",Astro AEC
+https://cdn3.indevs.in/stream/live/aec/
+#EXTINF:-1 group-title="台湾",Astro AEC
 http://176868.cloud/4f6062c032827de98a60615817266db0/fa996e8069b62f620fc7423680a5d246/33712fc9f107823f94717cd6001d3341/index.m3u8
+#EXTINF:-1 group-title="台湾",Astro AOD
+https://cdn3.indevs.in/stream/live/aod/
 #EXTINF:-1 group-title="台湾",Astro AOD
 http://176868.cloud/9e1f728395e0c9ae636b95706195cce3/fa996e8069b62f620fc7423680a5d246/77651117f528ed191c00f9464ad84f5b/index.m3u8
 #EXTINF:-1 group-title="国内",CCTV-1 综合
