@@ -1,8 +1,8 @@
 # Build HMTV APK in GitHub Actions (cloud) — no local Gradle needed.
 # Clones kkln77620/TVBoxOS @ 4d41b03, bakes in the HK/MO/TW config and the
-# HMTV name, builds the arm64 APK, and publishes it as a GitHub Release
-# so the app's built-in updater (Github.java -> Jwtpower/tvbox-hk-mo)
-# and users can download it directly.
+# HMTV name, builds the arm64/armv7 APKs, and publishes them as a GitHub
+# Release (archive/rollback + transition for pre-Cloudflare updaters).
+# App self-update checks https://dl.jpower.cc.cd/latest.json (R2).
 name: Build HMTV APK
 
 on:
@@ -56,8 +56,9 @@ jobs:
           grep -n "app_name" app/src/main/res/values-zh/strings.xml
           grep -n "com.jwtpower.hkbox\|signingConfig signingConfigs.release" app/build.gradle
           grep -n "GITHUB_RUN_NUMBER" app/build.gradle
-          grep -n "SUPPORTED_64_BIT_ABIS" app/src/main/java/com/github/tvbox/osc/Updater.java
-          grep -n "OWNER\|REPO" app/src/main/java/com/github/tvbox/osc/util/Github.java
+          grep -n "dl.jpower.cc.cd/latest.json" app/src/main/java/com/github/tvbox/osc/Updater.java
+          grep -n "SUPPORTED_ABIS" app/src/main/java/com/github/tvbox/osc/Updater.java
+          ! grep -n "api.github.com\|xunlei\|Xunlei" app/src/main/java/com/github/tvbox/osc/Updater.java app/src/main/java/com/github/tvbox/osc/ui/dialog/UpdateDialog.java
           grep -c 'screenOrientation="sensor"' app/src/main/AndroidManifest.xml
 
       - name: Create local.properties
