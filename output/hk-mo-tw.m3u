@@ -1,4 +1,4 @@
-#EXTM3U version="20261225"
+#EXTM3U version="20261226"
 #EXTINF:-1 group-title="香港",HOY TV
 https://cdn5.163189.xyz/live/hoy/stream.m3u8
 #EXTINF:-1 group-title="香港",明珠台
@@ -120,6 +120,8 @@ http://50.7.38.210:8072/Tvbasia/playlist.m3u8
 #EXTINF:-1 group-title="台湾",TVBS-Asia
 http://38.64.72.148/hls/modn/list/4005/playlist.m3u8
 #EXTINF:-1 group-title="台湾",民視新聞
+http://50.7.38.210:8072/ftvnew_taiwan/playlist.m3u8?tid=mc2ccf10825296&ct=11722670369&tsum=20942af899eaa58ebf0bff8a7e9ce46b
+#EXTINF:-1 group-title="台湾",民視新聞
 http://38.64.72.148/hls/modn/list/4012/playlist.m3u8
 #EXTINF:-1 group-title="台湾",民視新聞
 https://hami.gxdx.org/hami/1533.m3u8?key=0a91c689988e5000119015531abd677ea1ecaf0b674350d7&direct=1
@@ -158,6 +160,8 @@ https://cc.qquu.bid/nas2-wireless/alt-stream/live1120.m3u8?key=XqVGqY6w4-aUy3ROc
 #EXTINF:-1 group-title="台湾",華視新聞資訊台
 http://38.64.72.148/hls/modn/list/4025/playlist.m3u8
 #EXTINF:-1 group-title="台湾",TVBS新聞台
+http://50.7.38.210:8072/tvbs_n/playlist.m3u8?tid=mcd0148723081a&ct=11534127487&tsum=aeb784b1c69b56b185406e99a456d29d
+#EXTINF:-1 group-title="台湾",TVBS新聞台
 http://38.64.72.148/hls/modn/list/4027/playlist.m3u8
 #EXTINF:-1 group-title="台湾",TVBS新聞台
 https://hami.gxdx.org/hami/1560.m3u8?key=0a91c689988e5000119015531abd677ea1ecaf0b674350d7&direct=1
@@ -165,6 +169,8 @@ https://hami.gxdx.org/hami/1560.m3u8?key=0a91c689988e5000119015531abd677ea1ecaf0
 http://176868.cloud/57d2525372878c8ee46694768630123d/fa996e8069b62f620fc7423680a5d246/4db2645f28d8ef1aaef2d48c3fb9417d/index.m3u8
 #EXTINF:-1 group-title="台湾",東森新聞美洲台
 http://38.64.72.148/hls/modn/list/2003/playlist.m3u8
+#EXTINF:-1 group-title="台湾",台視
+http://50.7.38.210:8072/ttv_taiwan/playlist.m3u8?tid=mc2ccf10825296&ct=11722670369&tsum=5da2149d2e402b68b184766dd4402a21
 #EXTINF:-1 group-title="台湾",台視
 https://cc.qquu.bid/nas2-hotel/stream/live1047.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
 #EXTINF:-1 group-title="台湾",台視
@@ -177,6 +183,8 @@ http://50.7.38.210:8072/zhongshihd_twn/playlist.m3u8
 http://176868.cloud/2a0e217cdb1ed6ecfef34225eb092f2f/fa996e8069b62f620fc7423680a5d246/250cfd5a74d722107d29dc940f192bfd/index.m3u8
 #EXTINF:-1 group-title="台湾",中視
 http://176868.cloud/08a2085c0e05c4d5ab1d05db2ee28074/fa996e8069b62f620fc7423680a5d246/ce74badf1702fbfca09e1e0a9b75ab64/index.m3u8
+#EXTINF:-1 group-title="台湾",華視
+http://50.7.38.210:8072/ctshd_twn/playlist.m3u8?tid=m760743cf1f5e&ct=18335&tsum=9b0d2efb292253075aa4ec25cc439b81
 #EXTINF:-1 group-title="台湾",華視
 https://cc.qquu.bid/nas2-hotel/stream/live1049.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
 #EXTINF:-1 group-title="台湾",華視
@@ -197,6 +205,8 @@ https://cc.qquu.bid/nas2-hotel/stream/live1201.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvl
 http://50.7.38.210:8072/ctv_taiwan/playlist.m3u8
 #EXTINF:-1 group-title="台湾",公視
 http://176868.cloud/7a9f7c73fbebce51ad3f979d1dd9ea8a/fa996e8069b62f620fc7423680a5d246/40619cae9d9bdccbbd2ecdcbb3dc1d31/index.m3u8
+#EXTINF:-1 group-title="台湾",東森新聞
+http://50.7.38.210:8072/ettvnews/playlist.m3u8?tid=mcd0148723081a&ct=11534127487&tsum=a0596cb1ee5d7e49fc660ba5983f8cef
 #EXTINF:-1 group-title="台湾",東森新聞
 http://sg.jjg.ccwu.cc/stream/live1014.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
 #EXTINF:-1 group-title="台湾",東森新聞
@@ -228,9 +238,13 @@ https://cc.qquu.bid/nas2-hotel/stream/live1192.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvl
 #EXTINF:-1 group-title="台湾",年代新聞
 http://176868.cloud/6441b336bcd4f68c03ea3757a7121922/fa996e8069b62f620fc7423680a5d246/2e8e3b7abecf7d951b11b2d62455bff6/index.m3u8
 #EXTINF:-1 group-title="台湾",壹電視
+http://50.7.38.210:8072/yinews/playlist.m3u8?tid=mc2ccf10825296&ct=11722670369&tsum=d2d2e257143b797bdd87599c64a25df3
+#EXTINF:-1 group-title="台湾",壹電視
 https://cc.qquu.bid/nas2-hotel/stream/live1242.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
 #EXTINF:-1 group-title="台湾",壹電視
 http://176868.cloud/1f876d8e57f82b65cf64703d074e01e6/fa996e8069b62f620fc7423680a5d246/5ff3d755fa41cf94345098cc3d74beb2/index.m3u8
+#EXTINF:-1 group-title="台湾",年代MUCH
+http://50.7.38.210:8072/niandaitv_twn/playlist.m3u8?tid=mcf8bbea8e5a04&ct=11720570279&tsum=bc1a723541cab0c6323b5137bd8c852f
 #EXTINF:-1 group-title="台湾",年代MUCH
 https://cc.qquu.bid/nas2-hotel/stream/live1189.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
 #EXTINF:-1 group-title="台湾",年代MUCH
@@ -239,6 +253,8 @@ http://176868.cloud/eb9a4c08c77ed333a3441b65ee50ebd7/fa996e8069b62f620fc7423680a
 https://cc.qquu.bid/nas2-wireless/alt-stream/live1108.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
 #EXTINF:-1 group-title="台湾",台視財經
 http://176868.cloud/94099d72bd0b79bdef8b703b20a1d3f2/fa996e8069b62f620fc7423680a5d246/e53d7b6ceffcd4824b86488ff1eb403d/index.m3u8
+#EXTINF:-1 group-title="台湾",中視新聞
+http://50.7.38.210:8072/zhongshinews_twn/playlist.m3u8
 #EXTINF:-1 group-title="台湾",中視新聞
 https://cc.qquu.bid/nas2-wireless/alt-stream/live1115.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
 #EXTINF:-1 group-title="台湾",中視新聞
@@ -284,17 +300,25 @@ http://sg.jjg.ccwu.cc/stream/live1031.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
 #EXTINF:-1 group-title="台湾",鏡電視新聞台
 http://176868.cloud/ea77c079ae764d8d69dc6c138ca9e7a4/fa996e8069b62f620fc7423680a5d246/bc598d059a28ceaa3294842e19613611/index.m3u8
 #EXTINF:-1 group-title="台湾",東森財經HD
+http://50.7.38.210:8072/ettvcaijing_twn/playlist.m3u8
+#EXTINF:-1 group-title="台湾",東森財經HD
 https://cc.qquu.bid/nas2-hotel/stream/live1017.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
 #EXTINF:-1 group-title="台湾",東森財經HD
 http://176868.cloud/3822f884cb011eaa630a68852aa16513/fa996e8069b62f620fc7423680a5d246/2a9cd67c54c774d86e02971c76e7384a/index.m3u8
+#EXTINF:-1 group-title="台湾",三立台灣HD
+http://50.7.38.210:8072/sanlitaiwan/playlist.m3u8
 #EXTINF:-1 group-title="台湾",三立台灣HD
 https://cc.qquu.bid/nas2-hotel/stream/live1021.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
 #EXTINF:-1 group-title="台湾",三立台灣HD
 http://176868.cloud/a4b2cbcc94714551ecf6e4f808d1c32c/fa996e8069b62f620fc7423680a5d246/2dc69172f811c60dd849950e5f5c4e9d/index.m3u8
 #EXTINF:-1 group-title="台湾",中天綜合HD
+http://50.7.38.210:8072/ctizhonghe/playlist.m3u8
+#EXTINF:-1 group-title="台湾",中天綜合HD
 https://cc.qquu.bid/nas2-hotel/stream/live1022.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
 #EXTINF:-1 group-title="台湾",中天綜合HD
 http://176868.cloud/a60b668866775fbbc646ffb30aa10ef8/fa996e8069b62f620fc7423680a5d246/39fc1a82cdb79e1d7b82280a461884ff/index.m3u8
+#EXTINF:-1 group-title="台湾",中天娛樂HD
+http://50.7.38.210:8072/ctient/playlist.m3u8
 #EXTINF:-1 group-title="台湾",中天娛樂HD
 https://cc.qquu.bid/nas2-hotel/stream/live1023.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
 #EXTINF:-1 group-title="台湾",中天娛樂HD
@@ -304,13 +328,19 @@ http://50.7.38.210:8072/sanlizhonghe/playlist.m3u8
 #EXTINF:-1 group-title="台湾",三立綜合HD
 http://176868.cloud/2de6032389e94388af749a312b1a8e65/fa996e8069b62f620fc7423680a5d246/b6ff85cad926955f15eb4a688624ac3b/index.m3u8
 #EXTINF:-1 group-title="台湾",三立都會HD
+http://50.7.38.210:8072/sanlidouhui_twn/playlist.m3u8?tid=m1edef566466e&ct=18603&tsum=2c0d60d8f77bb34a41a164142275f92a&st2=1607353323&ss=43c885aa8ccfd39765ccca8fc967ee5f
+#EXTINF:-1 group-title="台湾",三立都會HD
 https://cc.qquu.bid/nas2-hotel/stream/live1020.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
 #EXTINF:-1 group-title="台湾",三立都會HD
 http://176868.cloud/e982356764f040b4d33369c93e5f556f/fa996e8069b62f620fc7423680a5d246/a20dd926866a50b48162d7ad37d2749e/index.m3u8
 #EXTINF:-1 group-title="台湾",東森綜合HD
+http://50.7.38.210:8072/ettvzhonghe/playlist.m3u8?tid=m65c4e525f24617101171&ct=17874&tsum=663db593cfeefc92ce4b5d7461988f3f
+#EXTINF:-1 group-title="台湾",東森綜合HD
 https://cc.qquu.bid/nas2-hotel/stream/live1041.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
 #EXTINF:-1 group-title="台湾",東森綜合HD
 http://176868.cloud/2b3cd169126ff4d79bb2210b8b77a7e6/fa996e8069b62f620fc7423680a5d246/d89aff6c291e8d7fb2d65fc95af708a4/index.m3u8
+#EXTINF:-1 group-title="台湾",東森戲劇HD
+http://50.7.38.210:8072/ettvdrama/playlist.m3u8?tid=mcd0148723081a&ct=11534127487&tsum=21e68f0ed10b80837d69f731f8f7b6f0
 #EXTINF:-1 group-title="台湾",東森戲劇HD
 https://cc.qquu.bid/nas2-hotel/stream/live1042.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
 #EXTINF:-1 group-title="台湾",東森戲劇HD
@@ -373,6 +403,88 @@ http://50.7.38.210:8072/hbosignature_twn/playlist.m3u8?tid=m48ee99a5dacb15948906
 http://50.7.38.210:8072/cinemax_twn/playlist.m3u8?tid=mf18038aaba6311485855&ct=17874&tsum=63ee6bcdb705ee72ea3d0f0d84ed6df1
 #EXTINF:-1 group-title="台湾",Cinemax HD
 http://sg.jjg.ccwu.cc/stream/live1030.m3u8?key=XqVGqY6w4-aUy3ROcV8WJdvlD2USxBfL
+#EXTINF:-1 group-title="台湾",天映頻道電影
+http://50.7.38.210:8072/Celestial/playlist.m3u8
+#EXTINF:-1 group-title="台湾",動物星球HD
+http://50.7.38.210:8072/animalplanet_twn/playlist.m3u8
+#EXTINF:-1 group-title="台湾",亞洲旅遊
+http://50.7.38.210:8072/asiatravel_twn/playlist.m3u8
+#EXTINF:-1 group-title="台湾",AXN HD
+http://50.7.38.210:8072/axn_twn/playlist.m3u8?tid=mcd0148723081a&ct=11534127487&tsum=3dcf9b3181c32451c5947e3c89f5a59f
+#EXTINF:-1 group-title="台湾",DISCOVERY DMAX
+http://50.7.38.210:8072/ba86fcd935/playlist.m3u8?tid=m1b458a366fcb&ct=18335&tsum=6ee1498a5e37d8bd1e3f62954629ed4f
+#EXTINF:-1 group-title="台湾",八大戲劇HD
+http://50.7.38.210:8072/badadrama/playlist.m3u8
+#EXTINF:-1 group-title="台湾",八大第一HD
+http://50.7.38.210:8072/badafirst/playlist.m3u8
+#EXTINF:-1 group-title="台湾",八大綜合HD
+http://50.7.38.210:8072/badazhonghe/playlist.m3u8?tid=m1edef566466e&ct=18603&tsum=658e11d4816deae0611ac7f69bc772bc&st2=1607355381&ss=352740687ca035766595d9e73c245d13
+#EXTINF:-1 group-title="台湾",BBC EARTH HD
+http://50.7.38.210:8072/bbcearth_twn/playlist.m3u8
+#EXTINF:-1 group-title="台湾",博斯網球
+http://50.7.38.210:8072/bositennis_twn/playlist.m3u8?tid=11171012&ct=18052&tsum=60e34d4c4a30c521cd539b83697dfb0f
+#EXTINF:-1 group-title="台湾",博斯無限
+http://50.7.38.210:8072/bosiunlimited_twn/playlist.m3u8
+#EXTINF:-1 group-title="台湾",CATCHPLAY電影
+http://50.7.38.210:8072/catchplay_twn/playlist.m3u8?tid=ma51023a5bb5c15986498&ct=17874&tsum=2de38c0bcaece3cb5c50d0d600357cb0
+#EXTINF:-1 group-title="台湾",DAZN 1
+http://50.7.38.210:8072/dazn1_twn/playlist.m3u8
+#EXTINF:-1 group-title="台湾",DISCOVERY科學
+http://50.7.38.210:8072//discoverysc_twn/playlist.m3u8?tid=mc6599c2e8abf17200438&ct=17877&tsum=04c82c404888445ec55711287ad6b21b
+#EXTINF:-1 group-title="台湾",HGTV
+http://50.7.38.210:8072/discoverytwn_twn/playlist.m3u8?tid=m42a2d91d6f2413622196&ct=17874&tsum=3653c4c61f0a0443dbb256dc465b4715
+#EXTINF:-1 group-title="台湾",愛爾達綜合
+http://50.7.38.210:8072/eltazonghe/playlist.m3u8
+#EXTINF:-1 group-title="台湾",東森電影HD
+http://50.7.38.210:8072/ettvmovie/playlist.m3u8?tid=mcf8bbea8e5a04&ct=11720570279&tsum=1917ff051dd5221acc839c32956b0171
+#EXTINF:-1 group-title="台湾",東森洋片
+http://50.7.38.210:8072/ettvwestern/playlist.m3u8?tid=mc2ccf10825296&ct=11722670369&tsum=ba479c99434d981e292f4dbb05af3946
+#EXTINF:-1 group-title="台湾",EYETV旅遊
+http://50.7.38.210:8072/eyetvtravel_twn/playlist.m3u8?tid=m3e96290c929116279255&ct=17874&tsum=7c060d25738e52e57372f408b9ccd0bc
+#EXTINF:-1 group-title="台湾",EYETV戲劇
+http://50.7.38.210:8072/eyetvxiju_twn/playlist.m3u8
+#EXTINF:-1 group-title="台湾",法國時裝頻道
+http://50.7.38.210:8072/fashiontv_twn/playlist.m3u8
+#EXTINF:-1 group-title="台湾",民視台灣
+http://50.7.38.210:8072/ftvtaiwan_twn/playlist.m3u8
+#EXTINF:-1 group-title="台湾",HBO家庭
+http://50.7.38.210:8072/fyi_twn/playlist.m3u8?tid=mcd0148723081a&ct=11534127487&tsum=aed7d579226f08c1dc74a19e76c725b0
+#EXTINF:-1 group-title="台湾",好萊塢電影HD
+http://50.7.38.210:8072/hollywoodmovies_twn/playlist.m3u8?tid=m1edef566466e&ct=18603&tsum=ca189342da76b37db533b8735ad5648b&st2=1607359965&ss=7ccac264ad3c387cb90586015e58e4d1
+#EXTINF:-1 group-title="台湾",JET綜合HD
+http://50.7.38.210:8072/jet/playlist.m3u8?tid=mcf8bbea8e5a04&ct=11720570279&tsum=dbcd3bee1c683eb9c17eed335f7ac46e
+#EXTINF:-1 group-title="台湾",靖天卡通
+http://50.7.38.210:8072/jingtiancartoon_twn/playlist.m3u8
+#EXTINF:-1 group-title="台湾",TVBS精采
+http://50.7.38.210:8072/jingtianintl_twn/playlist.m3u8?tid=MC7C4153806141538061&ct=19254&tsum=79854f3ccdc23693ea39da52af54d35b
+#EXTINF:-1 group-title="台湾",龍祥時代HD
+http://50.7.38.210:8072/lungxiangtime_twn/playlist.m3u8?tid=mc2ccf10825296&ct=11722670369&tsum=1cfeb881ed32c38b1f8b01977b0103d2
+#EXTINF:-1 group-title="台湾",CN卡通頻道
+http://50.7.38.210:8072/momo1_twn/playlist.m3u8?tid=md272f875bb6916787346&ct=17874&tsum=0c38bae20c6db7e76ad1418654c8ccd4
+#EXTINF:-1 group-title="台湾",MTV
+http://50.7.38.210:8072/mtvhd_twn/playlist.m3u8?tid=mc2ccf10825296&ct=11722670369&tsum=70664b52411a3cc82615d4b8f95f38da
+#EXTINF:-1 group-title="台湾",AMC電影台
+http://50.7.38.210:8072/starmoviesgold_twn/playlist.m3u8?tid=mcf8bbea8e5a04&ct=11720570279&tsum=002dd50f18cad9ba22d7c4217fc0061e
+#EXTINF:-1 group-title="台湾",台視綜合HD
+http://50.7.38.210:8072/ttvzhonghe/playlist.m3u8
+#EXTINF:-1 group-title="台湾",TVBS HD
+http://50.7.38.210:8072/tvbs/playlist.m3u8
+#EXTINF:-1 group-title="台湾",TVBS歡樂HD
+http://50.7.38.210:8072/tvbshuanle_twn/playlist.m3u8?tid=mcd0148723081a&ct=11534127487&tsum=68469d6aac158931d2da4f76b6208105
+#EXTINF:-1 group-title="台湾",緯來日本HD
+http://50.7.38.210:8072/videolandjapan/playlist.m3u8?tid=mc2ccf10825296&ct=11722670369&tsum=6ad55b92dd6a7921cac540ff08f82a82
+#EXTINF:-1 group-title="台湾",緯來育樂HD
+http://50.7.38.210:8072/videolandmax/playlist.m3u8?tid=mc2ccf10825296&ct=11722670369&tsum=c5825b23ddcf4e11b350a343e614e69d
+#EXTINF:-1 group-title="台湾",緯來電影HD
+http://50.7.38.210:8072/videolandmovie/playlist.m3u8
+#EXTINF:-1 group-title="台湾",緯來體育HD
+http://50.7.38.210:8072/videolandsport/playlist.m3u8
+#EXTINF:-1 group-title="台湾",緯來綜合HD
+http://50.7.38.210:8072/videolandzonghe/playlist.m3u8
+#EXTINF:-1 group-title="台湾",華藝中文台
+http://50.7.38.210:8072/weishichinese_twn/playlist.m3u8
+#EXTINF:-1 group-title="台湾",東森幼幼HD
+http://50.7.38.210:8072/yoyo_twn/playlist.m3u8
 #EXTINF:-1 group-title="国内",CCTV-1 综合
 https://cdn6.cc.cd/163189/cctv1
 #EXTINF:-1 group-title="国内",CCTV-1 综合
