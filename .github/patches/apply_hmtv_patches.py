@@ -10456,3 +10456,96 @@ _t56 = _p56.read_text()
 for _needle56 in ["button.setFocusableInTouchMode(true)", "ScrollView", "保存中…"]:
     assert _needle56 in _t56, "v1.0.56-next: SettingActivity missing " + _needle56
 print("v1.0.56-next patch OK")
+
+# ============================================================
+# v1.0.57-next: 设置页遥控焦点链全修复（2026-12-20 用户电视录屏：
+# 遥控方向键不能移动到每一个选项，焦点卡在诊断信息）。
+# 根因：6 行里只有配置管理、诊断信息两行 focusable，中间 4 行
+# （同步状态/自动更新/频道总数/版本）addSettingRow 建行时从没设
+# focusable，也没有 ID 和 nextFocus 链，方向键在两行之间跳/卡。
+# 修法：addSettingRow 全行可聚焦+焦点高亮+确认 Toast；initView
+# 捕获 6 行引用，赋 generateViewId 并接上下全链（首行上=自身、
+# 末行下=自身、左右=自身防逃逸）。
+# ============================================================
+def _rep57(t, old, new, label):
+    assert t.count(old) == 1, "v1.0.57-next anchor not found or not unique: " + label
+    return t.replace(old, new, 1)
+
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/SettingActivity.java")
+t = read(p)
+# 1. addSettingRow 建行即全行可聚焦+高亮+确认反馈（诊断行随后覆盖监听）。
+t = _rep57(t,
+    """        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(0xFF1D1D21);
+        bg.setCornerRadius(dp(14));
+        row.setBackground(bg);""",
+    """        // HMTV v1.0.57: 设置页每一行都可遥控聚焦，焦点红描边高亮；
+        // 此前只有配置管理/诊断行可聚焦，中间 4 行方向键到不了。
+        row.setBackground(makeSettingFocusBackground());
+        row.setFocusable(true);
+        row.setClickable(true);
+        row.setFocusableInTouchMode(false);
+        row.setDescendantFocusability(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        row.setContentDescription(name);
+        final String rowName57 = name;
+        final String rowValue57 = value;
+        row.setOnClickListener(new android.view.View.OnClickListener() {
+            @Override
+            public void onClick(android.view.View v) {
+                try {
+                    android.widget.Toast.makeText(SettingActivity.this,
+                            rowName57 + "：" + rowValue57,
+                            android.widget.Toast.LENGTH_SHORT).show();
+                } catch (Throwable ignored) {}
+            }
+        });""",
+    "SettingActivity addSettingRow focusable all rows")
+# 2. initView 捕获中间 4 行引用，供接焦点链。
+t = _rep57(t,
+    """        addSettingRow(root, "同步状态", "打开应用时优先读本地缓存，后台静默更新", getSyncText());
+        addSettingRow(root, "自动更新", "后台每小时检查一次新配置", "已开启");
+        addSettingRow(root, "频道总数", "香港 · 澳门 · 台湾 · 国内", getTotalText());
+        addSettingRow(root, "版本", "纯直播版", getVersionText());""",
+    """        android.widget.LinearLayout syncRow57 = addSettingRow(root, "同步状态", "打开应用时优先读本地缓存，后台静默更新", getSyncText());
+        android.widget.LinearLayout updateRow57 = addSettingRow(root, "自动更新", "后台每小时检查一次新配置", "已开启");
+        android.widget.LinearLayout totalRow57 = addSettingRow(root, "频道总数", "香港 · 澳门 · 台湾 · 国内", getTotalText());
+        android.widget.LinearLayout versionRow57 = addSettingRow(root, "版本", "纯直播版", getVersionText());""",
+    "SettingActivity capture middle rows")
+# 3. 诊断行块之后接 6 行上下全链。锚点为 v1.0.47 诊断行监听收尾，
+# 其后紧跟 scroll.addView(root);（initView 收尾）。
+t = _rep57(t,
+    """        scroll.addView(root);
+        content.addView(scroll);""",
+    """        // HMTV v1.0.57: 6 行遥控焦点全链。每行稳定 ID，上下逐行相接，
+        // 首行上键/末行下键停在自身，左右停在自身防焦点逃逸丢失。
+        try {
+            android.view.View[] settingRows57 = new android.view.View[]{
+                    configSourceRow, syncRow57, updateRow57,
+                    totalRow57, versionRow57, diagRow};
+            for (int i = 0; i < settingRows57.length; i++) {
+                if (settingRows57[i].getId() == android.view.View.NO_ID) {
+                    settingRows57[i].setId(android.view.View.generateViewId());
+                }
+            }
+            for (int i = 0; i < settingRows57.length; i++) {
+                android.view.View row57 = settingRows57[i];
+                row57.setNextFocusUpId(settingRows57[Math.max(0, i - 1)].getId());
+                row57.setNextFocusDownId(settingRows57[Math.min(settingRows57.length - 1, i + 1)].getId());
+                row57.setNextFocusLeftId(row57.getId());
+                row57.setNextFocusRightId(row57.getId());
+            }
+        } catch (Throwable ignored) {}
+        scroll.addView(root);
+        content.addView(scroll);""",
+    "SettingActivity focus chain all rows")
+write(p, t)
+print("SettingActivity: all rows focusable + focus chain (v1.0.57-next)")
+
+# 收尾断言：焦点链标记齐全，中间行引用齐全。
+_p57 = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/SettingActivity.java")
+_t57 = _p57.read_text()
+for _needle57 in ["settingRows57", "setNextFocusUpId", "setNextFocusDownId",
+                  "syncRow57", "updateRow57", "totalRow57", "versionRow57",
+                  "rowName57"]:
+    assert _needle57 in _t57, "v1.0.57-next: SettingActivity missing " + _needle57
+print("v1.0.57-next patch OK")
