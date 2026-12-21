@@ -10595,3 +10595,289 @@ _i_dl = _t58.index("https://dl.jpower.cc.cd/tvbox-config.json")
 _i_fastly = _t58.index("fastly.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/output/tvbox-config.json")
 assert _i_cfg < _i_dl < _i_fastly, "v1.0.58-next: mirror order wrong"
 print("v1.0.58-next patch OK")
+
+# ================= HMTV v1.0.59-next (2026-12-21, 待构建) =================
+# 背景：Kobiton 自动更新实测不一致——首台退出直播回主页即弹 1.0.58，
+# 换两台数分钟不弹。根因：静默检查只在 App.onCreate 后延迟 2 秒跑
+# 一次（autoCheckUpdate），当时 top Activity 为空直接 return、网络
+# 未就绪检查失败静默吞掉，都永不重试；查到时若在直播页只挂起
+# pendingInfo，回首页 onResume 才弹（首台正是这条路）。无节流、
+# 无「稍后再说」记忆、设置页版本行点按只有 Toast 不能手动查。
+# 修法：①App 启动检查 top 为空有限重试；②回首页 onResume 先弹挂起、
+# 无挂起则节流静默检查（5 分钟，失败 1 分钟后可重试）；③检查中
+# 全局单例防重复；④稍后再说/返回关闭记版本+时间，6 小时内静默
+# 不再弹（手动检查不受限）；⑤设置页版本行点按立即手动检查并反馈。
+
+def _rep59(t, old, new, label):
+    assert t.count(old) == 1, "v1.0.59-next anchor not found or not unique: " + label
+    return t.replace(old, new, 1)
+
+# ---------- 1. Updater：全局检查锁 + 节流 + 稍后再说记忆 + 回首页检查 ----------
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/Updater.java")
+t = read(p)
+t = _rep59(t, """    private UpdateDialog updateDialog;
+    private Activity activity;
+    private boolean checking = false;""",
+"""    private UpdateDialog updateDialog;
+    private Activity activity;
+    // HMTV v1.0.59: 检查锁全局单例（此前每实例一份，重复检查防不住）；
+    // 静默检查节流时间戳 + 稍后再说记忆（SharedPreferences 持久化）。
+    private static boolean checkingAny = false;
+    private static long lastSilentCheckMs = 0;
+    private static final long SILENT_THROTTLE_MS = 5 * 60 * 1000L;
+    private static final long LATER_SUPPRESS_MS = 6 * 60 * 60 * 1000L;""",
+    "Updater checking fields")
+t = _rep59(t, """    public static void showPendingIfAny(Activity activity) {
+        if (pendingInfo == null || activity == null) return;
+        if (!(activity instanceof HomeActivity)) return;
+        UpdateInfo info = pendingInfo;
+        pendingInfo = null;
+        Updater updater = new Updater();
+        updater.activity = activity;
+        updater.silent = true;
+        updater.showUpdateDialog(info);
+    }""",
+"""    public static void showPendingIfAny(Activity activity) {
+        if (pendingInfo == null || activity == null) return;
+        if (!(activity instanceof HomeActivity)) return;
+        UpdateInfo info = pendingInfo;
+        pendingInfo = null;
+        if (isLaterSuppressed(activity, info.code)) return;
+        Updater updater = new Updater();
+        updater.activity = activity;
+        updater.silent = true;
+        updater.showUpdateDialog(info);
+    }
+
+    // HMTV v1.0.59: 回首页检查入口。先弹挂起的；无挂起且距上次静默
+    // 检查超过节流间隔才再查。启动那次 2 秒检查若因 top 为空/网络
+    // 未就绪失败，回首页这里兜底，不再出现「数分钟不弹」。
+    public static void checkOnHome(Activity activity) {
+        if (activity == null || !(activity instanceof HomeActivity)) return;
+        if (pendingInfo != null) {
+            showPendingIfAny(activity);
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (checkingAny) return;
+        if (now - lastSilentCheckMs < SILENT_THROTTLE_MS) return;
+        new Updater().check(activity, true);
+    }
+
+    private static android.content.SharedPreferences updatePrefs(Activity activity) {
+        return activity.getSharedPreferences("hmtv_update", android.content.Context.MODE_PRIVATE);
+    }
+
+    private static boolean isLaterSuppressed(Activity activity, int code) {
+        try {
+            android.content.SharedPreferences sp = updatePrefs(activity);
+            if (sp.getInt("later_code", 0) != code) return false;
+            long at = sp.getLong("later_at", 0);
+            return System.currentTimeMillis() - at < LATER_SUPPRESS_MS;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private void rememberLater(int code) {
+        try {
+            updatePrefs(activity).edit()
+                    .putInt("later_code", code)
+                    .putLong("later_at", System.currentTimeMillis())
+                    .apply();
+        } catch (Throwable ignored) {}
+    }""",
+    "Updater showPending + checkOnHome")
+t = _rep59(t, """    public void check(Activity activity, boolean silent) {
+        if (checking) {
+            if (!silent) ToastHelper.show("正在检查更新...");
+            return;
+        }
+        this.activity = activity;
+        this.silent = silent;
+        checking = true;""",
+"""    public void check(Activity activity, boolean silent) {
+        if (checkingAny) {
+            if (!silent) ToastHelper.show("正在检查更新...");
+            return;
+        }
+        this.activity = activity;
+        this.silent = silent;
+        checkingAny = true;
+        if (silent) lastSilentCheckMs = System.currentTimeMillis();""",
+    "Updater check guard")
+t = _rep59(t, """        protected void onPostExecute(UpdateInfo updateInfo) {
+            checking = false;
+            if (updateInfo == null || updateInfo.code <= 0) {
+                if (!silent) ToastHelper.show("检查更新失败");
+                return;
+            }""",
+"""        protected void onPostExecute(UpdateInfo updateInfo) {
+            checkingAny = false;
+            if (updateInfo == null || updateInfo.code <= 0) {
+                // 静默失败不锁死节流：回拨时间戳，1 分钟后回首页可重试。
+                if (silent) lastSilentCheckMs = System.currentTimeMillis() - SILENT_THROTTLE_MS + 60 * 1000L;
+                if (!silent) ToastHelper.show("检查更新失败");
+                return;
+            }""",
+    "Updater onPostExecute failure")
+t = _rep59(t, """                if (silent && !(activity instanceof HomeActivity)) {
+                    pendingInfo = updateInfo;
+                    return;
+                }
+                showUpdateDialog(updateInfo);""",
+"""                if (silent && isLaterSuppressed(activity, updateInfo.code)) {
+                    return;
+                }
+                if (silent && !(activity instanceof HomeActivity)) {
+                    pendingInfo = updateInfo;
+                    return;
+                }
+                showUpdateDialog(updateInfo);""",
+    "Updater later suppress")
+t = _rep59(t, """        updateDialog.setOnCancelDownloadListener(new UpdateDialog.OnCancelDownloadListener() {
+            @Override
+            public void onCancelDownload() {
+                cancelDownload();
+            }
+        });""",
+"""        updateDialog.setOnCancelDownloadListener(new UpdateDialog.OnCancelDownloadListener() {
+            @Override
+            public void onCancelDownload() {
+                cancelDownload();
+            }
+        });
+        updateDialog.setOnLaterListener(new UpdateDialog.OnLaterListener() {
+            @Override
+            public void onLater() {
+                rememberLater(info.code);
+            }
+        });""",
+    "Updater later listener")
+write(p, t)
+print("Updater: home check + throttle + later memory (v1.0.59-next)")
+
+# ---------- 2. UpdateDialog：稍后再说回调 ----------
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/dialog/UpdateDialog.java")
+t = read(p)
+t = _rep59(t, "    private OnCancelDownloadListener onCancelDownloadListener;",
+"""    private OnCancelDownloadListener onCancelDownloadListener;
+    private OnLaterListener onLaterListener;""",
+    "UpdateDialog later field")
+t = _rep59(t, """                } else {
+                    dismiss();
+                }
+            }
+        });
+    }""",
+"""                } else {
+                    if (onLaterListener != null) onLaterListener.onLater();
+                    dismiss();
+                }
+            }
+        });
+    }""",
+    "UpdateDialog cancel later")
+t = _rep59(t, """        } else {
+            dismiss();
+        }
+    }
+
+    public void setVersion(String version) {""",
+"""        } else {
+            if (onLaterListener != null) onLaterListener.onLater();
+            dismiss();
+        }
+    }
+
+    public void setVersion(String version) {""",
+    "UpdateDialog back later")
+t = _rep59(t, """    public interface OnCancelDownloadListener {
+        void onCancelDownload();
+    }""",
+"""    public interface OnCancelDownloadListener {
+        void onCancelDownload();
+    }
+
+    public interface OnLaterListener {
+        void onLater();
+    }
+
+    public void setOnLaterListener(OnLaterListener listener) {
+        this.onLaterListener = listener;
+    }""",
+    "UpdateDialog later interface")
+write(p, t)
+print("UpdateDialog: later callback (v1.0.59-next)")
+
+# ---------- 3. HomeActivity.onResume：回首页检查 ----------
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java")
+t = read(p)
+t = _rep59(t,
+    "        try { com.github.tvbox.osc.Updater.showPendingIfAny(this); } catch (Throwable ignored) {}",
+    "        try { com.github.tvbox.osc.Updater.checkOnHome(this); } catch (Throwable ignored) {}",
+    "HomeActivity onResume checkOnHome")
+write(p, t)
+print("HomeActivity: checkOnHome on resume (v1.0.59-next)")
+
+# ---------- 4. App 启动检查：top 为空有限重试 ----------
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/base/App.java")
+t = read(p)
+t = _rep59(t, "    private final Handler handler;",
+"""    private final Handler handler;
+    private int autoCheckRetries = 0;""",
+    "App autoCheckRetries field")
+t = _rep59(t, """            Activity top = AppManager.getInstance().currentActivity();
+            if (top == null) return;
+            new Updater().check(top, true);""",
+"""            Activity top = AppManager.getInstance().currentActivity();
+            if (top == null) {
+                // HMTV v1.0.59: 启动 2 秒时 top 可能还没就绪，此前直接
+                // return 且永不重试，是「不弹」主因之一。有限重试兜底，
+                // 回首页 checkOnHome 再兜一层。
+                if (autoCheckRetries < 5) {
+                    autoCheckRetries++;
+                    handler.postDelayed(this::autoCheckUpdate, 2000);
+                }
+                return;
+            }
+            new Updater().check(top, true);""",
+    "App autoCheckUpdate retry")
+write(p, t)
+print("App: autoCheckUpdate retry (v1.0.59-next)")
+
+# ---------- 5. SettingActivity 版本行：点按立即手动检查 ----------
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/ui/activity/SettingActivity.java")
+t = read(p)
+t = _rep59(t,
+    '        android.widget.LinearLayout versionRow57 = addSettingRow(root, "版本", "纯直播版", getVersionText());',
+    '        android.widget.LinearLayout versionRow57 = addSettingRow(root, "版本", "纯直播版", getVersionText());\n'
+    '        // HMTV v1.0.59: 版本行点按立即手动检查更新并反馈（此前只有 Toast）。\n'
+    '        versionRow57.setOnClickListener(new android.view.View.OnClickListener() {\n'
+    '            @Override\n'
+    '            public void onClick(android.view.View v) {\n'
+    '                try { new com.github.tvbox.osc.Updater().check(SettingActivity.this, false); }\n'
+    '                catch (Throwable ignored) {}\n'
+    '            }\n'
+    '        });',
+    "SettingActivity version row manual check")
+write(p, t)
+print("SettingActivity: version row manual update check (v1.0.59-next)")
+
+# 收尾断言
+for _path59, _needles59 in [
+    ("app/src/main/java/com/github/tvbox/osc/Updater.java",
+     ["checkOnHome", "SILENT_THROTTLE_MS", "isLaterSuppressed", "rememberLater", "checkingAny"]),
+    ("app/src/main/java/com/github/tvbox/osc/ui/dialog/UpdateDialog.java",
+     ["OnLaterListener", "setOnLaterListener"]),
+    ("app/src/main/java/com/github/tvbox/osc/ui/activity/HomeActivity.java",
+     ["Updater.checkOnHome"]),
+    ("app/src/main/java/com/github/tvbox/osc/base/App.java",
+     ["autoCheckRetries"]),
+    ("app/src/main/java/com/github/tvbox/osc/ui/activity/SettingActivity.java",
+     ["Updater().check(SettingActivity.this, false)"]),
+]:
+    _t59 = pathlib.Path(_path59).read_text()
+    for _needle59 in _needles59:
+        assert _needle59 in _t59, "v1.0.59-next: " + _path59 + " missing " + _needle59
+print("v1.0.59-next patch OK")
