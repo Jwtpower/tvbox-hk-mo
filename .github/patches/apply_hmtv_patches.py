@@ -10549,3 +10549,49 @@ for _needle57 in ["settingRows57", "setNextFocusUpId", "setNextFocusDownId",
                   "rowName57"]:
     assert _needle57 in _t57, "v1.0.57-next: SettingActivity missing " + _needle57
 print("v1.0.57-next patch OK")
+
+# ================= HMTV v1.0.58-next (2026-12-21, 待构建) =================
+# 背景：备用链走 jsDelivr @main，fastly/gcore 节点 purge 后仍回旧台单
+# （20261226 vs 主链 20261229），备用等于摆设。用户批准改走自有 R2：
+# dl.jpower.cc.cd 已放 hk-mo-tw.m3u + tvbox-config.json（lives 指 R2
+# 台单，no-store，回读 version/条数/MD5 与主链一致）。
+# 改动：CONFIG_MIRRORS = [cfg 主, dl R2 备, fastly jsDelivr 第三备]；
+# isHmtvPlaylistUrl 认 dl 台单（版本戳校验覆盖 R2 备用）；
+# 更新清单主地址本就是 dl/latest.json，fastly 仅作最后兜底保留。
+# 每日部署流程：台单部署同时传 R2 一份（hk-mo-tw.m3u + 配置），
+# 否则 R2 备用会变旧——见 hidden_files 日志 2026-12-21。
+
+def _rep58(t, old, new, label):
+    assert t.count(old) == 1, "v1.0.58-next anchor not found or not unique: " + label
+    return t.replace(old, new, 1)
+
+p = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+t = read(p)
+t = _rep58(t,
+    '            {HMTV_DEFAULT_API_URL, "https://cfg.jpower.cc.cd/", "Cloudflare"},\n'
+    '            {"https://fastly.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/output/tvbox-config.json", "https://fastly.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/output/", "fastly"},\n'
+    '    };',
+    '            {HMTV_DEFAULT_API_URL, "https://cfg.jpower.cc.cd/", "Cloudflare"},\n'
+    '            {"https://dl.jpower.cc.cd/tvbox-config.json", "https://dl.jpower.cc.cd/", "R2"},\n'
+    '            {"https://fastly.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/output/tvbox-config.json", "https://fastly.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/output/", "fastly"},\n'
+    '    };',
+    "ApiConfig CONFIG_MIRRORS R2 backup")
+t = _rep58(t,
+    '        if (u.contains("cfg.jpower.cc.cd/")) return true;',
+    '        if (u.contains("cfg.jpower.cc.cd/")) return true;\n'
+    '        if (u.contains("dl.jpower.cc.cd/")) return true;',
+    "ApiConfig isHmtvPlaylistUrl dl")
+write(p, t)
+print("ApiConfig: R2 backup mirror (v1.0.58-next)")
+
+_p58 = pathlib.Path("app/src/main/java/com/github/tvbox/osc/api/ApiConfig.java")
+_t58 = _p58.read_text()
+for _needle58 in ["https://dl.jpower.cc.cd/tvbox-config.json",
+                  'u.contains("dl.jpower.cc.cd/")']:
+    assert _needle58 in _t58, "v1.0.58-next: ApiConfig missing " + _needle58
+# 顺序断言：cfg 主 < dl 备 < fastly 第三备
+_i_cfg = _t58.index("HMTV_DEFAULT_API_URL, \"https://cfg.jpower.cc.cd/\"")
+_i_dl = _t58.index("https://dl.jpower.cc.cd/tvbox-config.json")
+_i_fastly = _t58.index("fastly.jsdelivr.net/gh/Jwtpower/tvbox-hk-mo@main/output/tvbox-config.json")
+assert _i_cfg < _i_dl < _i_fastly, "v1.0.58-next: mirror order wrong"
+print("v1.0.58-next patch OK")
