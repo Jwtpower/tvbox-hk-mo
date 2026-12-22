@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-22T08:25:30.911779+00:00",
+  "generated_at": "2026-12-22T20:10:53.123911+00:00",
   "upstream_total": 196,
   "hkmo_raw": 116,
   "hkmo_dedup": 87,
-  "ok": 33,
-  "final_channels": 22,
-  "final_entries": 28,
+  "ok": 31,
+  "final_channels": 21,
+  "final_entries": 26,
   "channels": [
     {
       "name": "HOY TV",
@@ -49,16 +49,6 @@
           "url": "https://tv.jpower.cc.cd/cdn.qd.je/163189/now",
           "src": "verified",
           "check": "ok verified"
-        }
-      ]
-    },
-    {
-      "name": "RTHK TV 31",
-      "sources": [
-        {
-          "url": "https://rthktv31-live.akamaized.net/hls/live/2036818/RTHKTV31/master.m3u8",
-          "src": "iptv-org-hk",
-          "check": "ok 1920x1080"
         }
       ]
     },
@@ -184,11 +174,6 @@
           "url": "https://cdn5.163189.xyz/live/rthk31/stream.m3u8",
           "src": "verified",
           "check": "ok verified"
-        },
-        {
-          "url": "https://rthktv31-live.akamaized.net/hls/live/2036818/RTHKTV31/master.m3u8",
-          "src": "verified",
-          "check": "ok verified"
         }
       ]
     },
@@ -259,6 +244,12 @@
     }
   ],
   "dropped": [
+    {
+      "name": "港台電視31",
+      "url": "https://rthktv31-live.akamaized.net/hls/live/2036818/RTHKTV31/master.m3u8",
+      "src": "sammy0101",
+      "reason": "err:HTTPError:HTTP Error 403: Forbidden"
+    },
     {
       "name": "港台電視32",
       "url": "https://rthktv32-live.akamaized.net/hls/live/2036819/RTHKTV32/master.m3u8",
@@ -488,8 +479,8 @@
       "reason": "err:URLError:<urlopen error timed out>"
     },
     {
-      "name": "BSTV (Hong Kong)",
-      "url": "http://202.69.67.66:443/webcast/bshdlive-pc/playlist.m3u8",
+      "name": "Golden Jade",
+      "url": "http://103.172.187.30:12000/stream/mytv/null-12/master.m3u8",
       "src": "iptv-org-hk",
       "reason": "err:URLError:<urlopen error timed out>"
     },
@@ -500,16 +491,10 @@
       "reason": "err:HTTPError:HTTP Error 401: Unauthorized"
     },
     {
-      "name": "Golden Jade",
-      "url": "http://103.172.187.30:12000/stream/mytv/null-12/master.m3u8",
+      "name": "BSTV",
+      "url": "http://202.69.67.66:443/webcast/bshdlive-pc/playlist.m3u8",
       "src": "iptv-org-hk",
       "reason": "err:URLError:<urlopen error timed out>"
-    },
-    {
-      "name": "Hong Kong International Business Channel",
-      "url": "https://hoytv-live-stream.hoy.tv/ch76/index-fhd.m3u8",
-      "src": "iptv-org-hk",
-      "reason": "err:HTTPError:HTTP Error 403: Forbidden"
     },
     {
       "name": "HOY Infotainment",
@@ -518,8 +503,20 @@
       "reason": "err:HTTPError:HTTP Error 403: Forbidden"
     },
     {
+      "name": "Hong Kong International Business Channel",
+      "url": "https://hoytv-live-stream.hoy.tv/ch76/index-fhd.m3u8",
+      "src": "iptv-org-hk",
+      "reason": "err:HTTPError:HTTP Error 403: Forbidden"
+    },
+    {
       "name": "HOY TV",
       "url": "https://hoytv-live-stream.hoy.tv/ch77/index.m3u8",
+      "src": "iptv-org-hk",
+      "reason": "err:HTTPError:HTTP Error 403: Forbidden"
+    },
+    {
+      "name": "RTHK TV 31",
+      "url": "https://rthktv31-live.akamaized.net/hls/live/2036818/RTHKTV31/master.m3u8",
       "src": "iptv-org-hk",
       "reason": "err:HTTPError:HTTP Error 403: Forbidden"
     },
@@ -548,20 +545,14 @@
       "reason": "err:HTTPError:HTTP Error 403: Forbidden"
     },
     {
-      "name": "Canal Macau",
-      "url": "https://live3.tdm.com.mo/ch2/ch2.live/playlist.m3u8",
+      "name": "TDM-Macau Satellite",
+      "url": "https://live3.tdm.com.mo/ch3/ch3.live/playlist.m3u8",
       "src": "iptv-org-mo",
       "reason": "err:URLError:<urlopen error timed out>"
     },
     {
       "name": "TDM Entertainment",
       "url": "https://live3.tdm.com.mo/ch6/hd_ch6.live/playlist.m3u8",
-      "src": "iptv-org-mo",
-      "reason": "err:URLError:<urlopen error timed out>"
-    },
-    {
-      "name": "TDM Information",
-      "url": "https://live3.tdm.com.mo/ch5/info_ch5.live/playlist.m3u8",
       "src": "iptv-org-mo",
       "reason": "err:URLError:<urlopen error timed out>"
     },
@@ -578,8 +569,14 @@
       "reason": "err:URLError:<urlopen error timed out>"
     },
     {
-      "name": "TDM-Macau Satellite",
-      "url": "https://live3.tdm.com.mo/ch3/ch3.live/playlist.m3u8",
+      "name": "Canal Macau",
+      "url": "https://live3.tdm.com.mo/ch2/ch2.live/playlist.m3u8",
+      "src": "iptv-org-mo",
+      "reason": "err:URLError:<urlopen error timed out>"
+    },
+    {
+      "name": "TDM Information",
+      "url": "https://live3.tdm.com.mo/ch5/info_ch5.live/playlist.m3u8",
       "src": "iptv-org-mo",
       "reason": "err:URLError:<urlopen error timed out>"
     }
