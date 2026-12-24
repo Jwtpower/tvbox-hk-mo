@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-24T08:14:30.731518+00:00",
-  "upstream_total": 195,
-  "hkmo_raw": 115,
-  "hkmo_dedup": 86,
-  "ok": 32,
-  "final_channels": 22,
-  "final_entries": 27,
+  "generated_at": "2026-12-24T19:46:17.017586+00:00",
+  "upstream_total": 202,
+  "hkmo_raw": 119,
+  "hkmo_dedup": 90,
+  "ok": 31,
+  "final_channels": 21,
+  "final_entries": 26,
   "channels": [
     {
       "name": "HOY TV",
@@ -49,16 +49,6 @@
           "url": "https://tv.jpower.cc.cd/cdn.qd.je/163189/now",
           "src": "verified",
           "check": "ok verified"
-        }
-      ]
-    },
-    {
-      "name": "RTHK TV 31",
-      "sources": [
-        {
-          "url": "https://rthktv31-live.akamaized.net/hls/live/2036818/RTHKTV31/master.m3u8",
-          "src": "iptv-org-hk",
-          "check": "ok 1920x1080"
         }
       ]
     },
@@ -184,11 +174,6 @@
           "url": "https://cdn5.163189.xyz/live/rthk31/stream.m3u8",
           "src": "verified",
           "check": "ok verified"
-        },
-        {
-          "url": "https://rthktv31-live.akamaized.net/hls/live/2036818/RTHKTV31/master.m3u8",
-          "src": "verified",
-          "check": "ok verified"
         }
       ]
     },
@@ -229,6 +214,11 @@
           "url": "https://h5cdn3.kylintv.tv/live/tvbnews_iphone.m3u8",
           "src": "verified",
           "check": "ok verified"
+        },
+        {
+          "url": "https://cdn.haititivi.com/website/haitinews/index.m3u8",
+          "src": "verified",
+          "check": "ok verified"
         }
       ]
     },
@@ -255,6 +245,12 @@
   ],
   "dropped": [
     {
+      "name": "港台電視31",
+      "url": "https://rthktv31-live.akamaized.net/hls/live/2036818/RTHKTV31/master.m3u8",
+      "src": "sammy0101",
+      "reason": "err:HTTPError:HTTP Error 403: Forbidden"
+    },
+    {
       "name": "港台電視32",
       "url": "https://rthktv32-live.akamaized.net/hls/live/2036819/RTHKTV32/master.m3u8",
       "src": "sammy0101",
@@ -277,12 +273,6 @@
       "url": "http://r.jdshipin.com/CkuBd",
       "src": "sammy0101",
       "reason": "no-res-info"
-    },
-    {
-      "name": "無綫新聞台",
-      "url": "https://cdn.haititivi.com/website/haitinews/index.m3u8",
-      "src": "sammy0101",
-      "reason": "err:HTTPError:HTTP Error 404: Not Found"
     },
     {
       "name": "無綫新聞台",
@@ -468,13 +458,13 @@
       "name": "龙华电影",
       "url": "https://cdn8.163189.xyz/live/lhdy/stream.m3u8",
       "src": "anoko1122",
-      "reason": "err:HTTPError:HTTP Error 429: Too Many Requests"
+      "reason": "not-m3u8"
     },
     {
       "name": "龙华经典",
       "url": "https://cdn8.163189.xyz/live/lhjd/stream.m3u8",
       "src": "anoko1122",
-      "reason": "err:HTTPError:HTTP Error 429: Too Many Requests"
+      "reason": "not-m3u8"
     },
     {
       "name": "龙华卡通",
@@ -513,6 +503,24 @@
       "reason": "err:HTTPError:HTTP Error 403: Forbidden"
     },
     {
+      "name": "HOY 76",
+      "url": "http://70.39.201.210/gatt/?id=gat%3A%3Ahoy76",
+      "src": "iptv-org-hk",
+      "reason": "not-m3u8"
+    },
+    {
+      "name": "HOY 77",
+      "url": "http://70.39.201.210/gatt/?id=gat%3A%3Ahoy77",
+      "src": "iptv-org-hk",
+      "reason": "not-m3u8"
+    },
+    {
+      "name": "HOY 78",
+      "url": "http://70.39.201.210/gatt/?id=gat%3A%3Ahoy78",
+      "src": "iptv-org-hk",
+      "reason": "not-m3u8"
+    },
+    {
       "name": "HOY Infotainment",
       "url": "https://hoytv-live-stream.hoy.tv/ch78/index.m3u8",
       "src": "iptv-org-hk",
@@ -521,6 +529,12 @@
     {
       "name": "HOY TV",
       "url": "https://hoytv-live-stream.hoy.tv/ch77/index.m3u8",
+      "src": "iptv-org-hk",
+      "reason": "err:HTTPError:HTTP Error 403: Forbidden"
+    },
+    {
+      "name": "RTHK TV 31",
+      "url": "https://rthktv31-live.akamaized.net/hls/live/2036818/RTHKTV31/master.m3u8",
       "src": "iptv-org-hk",
       "reason": "err:HTTPError:HTTP Error 403: Forbidden"
     },
@@ -547,6 +561,12 @@
       "url": "https://rthktv35-live.akamaized.net/hls/live/2101643/RTHKTV35/master.m3u8",
       "src": "iptv-org-hk",
       "reason": "err:HTTPError:HTTP Error 403: Forbidden"
+    },
+    {
+      "name": "ViuTVsix",
+      "url": "http://70.39.201.210/gatt/?id=gat%3A%3Aviutv6",
+      "src": "iptv-org-hk",
+      "reason": "err:HTTPError:HTTP Error 404: Not Found"
     },
     {
       "name": "Canal Macau",
