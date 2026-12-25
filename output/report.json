@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-24T19:46:17.017586+00:00",
-  "upstream_total": 202,
-  "hkmo_raw": 119,
-  "hkmo_dedup": 90,
-  "ok": 31,
-  "final_channels": 21,
-  "final_entries": 26,
+  "generated_at": "2026-12-25T08:31:09.499107+00:00",
+  "upstream_total": 199,
+  "hkmo_raw": 116,
+  "hkmo_dedup": 91,
+  "ok": 33,
+  "final_channels": 22,
+  "final_entries": 28,
   "channels": [
     {
       "name": "HOY TV",
@@ -49,6 +49,16 @@
           "url": "https://tv.jpower.cc.cd/cdn.qd.je/163189/now",
           "src": "verified",
           "check": "ok verified"
+        }
+      ]
+    },
+    {
+      "name": "RTHK TV 31",
+      "sources": [
+        {
+          "url": "https://rthktv31-live.akamaized.net/hls/live/2036818/RTHKTV31/master.m3u8",
+          "src": "iptv-org-hk",
+          "check": "ok 1920x1080"
         }
       ]
     },
@@ -174,6 +184,11 @@
           "url": "https://cdn5.163189.xyz/live/rthk31/stream.m3u8",
           "src": "verified",
           "check": "ok verified"
+        },
+        {
+          "url": "https://rthktv31-live.akamaized.net/hls/live/2036818/RTHKTV31/master.m3u8",
+          "src": "verified",
+          "check": "ok verified"
         }
       ]
     },
@@ -244,12 +259,6 @@
     }
   ],
   "dropped": [
-    {
-      "name": "港台電視31",
-      "url": "https://rthktv31-live.akamaized.net/hls/live/2036818/RTHKTV31/master.m3u8",
-      "src": "sammy0101",
-      "reason": "err:HTTPError:HTTP Error 403: Forbidden"
-    },
     {
       "name": "港台電視32",
       "url": "https://rthktv32-live.akamaized.net/hls/live/2036819/RTHKTV32/master.m3u8",
@@ -332,6 +341,12 @@
       "name": "Now新聞台",
       "url": "http://cdn.163189.xyz/163189/now",
       "src": "sammy0101",
+      "reason": "not-m3u8"
+    },
+    {
+      "name": "凤凰香港",
+      "url": "http://43.152.224.209/qctv.fengshows.cn/live/0701phk72.flv",
+      "src": "anoko1122",
       "reason": "not-m3u8"
     },
     {
@@ -533,12 +548,6 @@
       "reason": "err:HTTPError:HTTP Error 403: Forbidden"
     },
     {
-      "name": "RTHK TV 31",
-      "url": "https://rthktv31-live.akamaized.net/hls/live/2036818/RTHKTV31/master.m3u8",
-      "src": "iptv-org-hk",
-      "reason": "err:HTTPError:HTTP Error 403: Forbidden"
-    },
-    {
       "name": "RTHK TV 32",
       "url": "https://rthktv32-live.akamaized.net/hls/live/2036819/RTHKTV32/master.m3u8",
       "src": "iptv-org-hk",
@@ -566,7 +575,7 @@
       "name": "ViuTVsix",
       "url": "http://70.39.201.210/gatt/?id=gat%3A%3Aviutv6",
       "src": "iptv-org-hk",
-      "reason": "err:HTTPError:HTTP Error 404: Not Found"
+      "reason": "not-m3u8"
     },
     {
       "name": "Canal Macau",
