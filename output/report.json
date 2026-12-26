@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-26T08:05:57.589103+00:00",
+  "generated_at": "2026-12-26T18:37:57.648494+00:00",
   "upstream_total": 202,
   "hkmo_raw": 119,
   "hkmo_dedup": 90,
@@ -458,7 +458,7 @@
       "name": "龙华电影",
       "url": "https://cdn8.163189.xyz/live/lhdy/stream.m3u8",
       "src": "anoko1122",
-      "reason": "not-m3u8"
+      "reason": "err:HTTPError:HTTP Error 429: Too Many Requests"
     },
     {
       "name": "龙华经典",
