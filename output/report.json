@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-25T19:33:21.186941+00:00",
+  "generated_at": "2026-12-26T08:05:57.589103+00:00",
   "upstream_total": 202,
   "hkmo_raw": 119,
   "hkmo_dedup": 90,
@@ -504,21 +504,21 @@
     },
     {
       "name": "HOY 76",
-      "url": "http://70.39.201.210/gatt/?id=gat%3A%3Ahoy76",
+      "url": "http://70.39.201.210/gatt?id=gat%3A%3Ahoy76",
       "src": "iptv-org-hk",
-      "reason": "not-m3u8"
+      "reason": "err:HTTPError:HTTP Error 404: Not Found"
     },
     {
       "name": "HOY 77",
-      "url": "http://70.39.201.210/gatt/?id=gat%3A%3Ahoy77",
+      "url": "http://70.39.201.210/gatt?id=gat%3A%3Ahoy77",
       "src": "iptv-org-hk",
-      "reason": "not-m3u8"
+      "reason": "err:HTTPError:HTTP Error 404: Not Found"
     },
     {
       "name": "HOY 78",
-      "url": "http://70.39.201.210/gatt/?id=gat%3A%3Ahoy78",
+      "url": "http://70.39.201.210/gatt?id=gat%3A%3Ahoy78",
       "src": "iptv-org-hk",
-      "reason": "not-m3u8"
+      "reason": "err:HTTPError:HTTP Error 404: Not Found"
     },
     {
       "name": "HOY Infotainment",
@@ -564,7 +564,7 @@
     },
     {
       "name": "ViuTVsix",
-      "url": "http://70.39.201.210/gatt/?id=gat%3A%3Aviutv6",
+      "url": "http://70.39.201.210/gatt?id=gat%3A%3Aviutv6",
       "src": "iptv-org-hk",
       "reason": "err:HTTPError:HTTP Error 404: Not Found"
     },
