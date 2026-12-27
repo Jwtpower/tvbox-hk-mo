@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-27T08:07:24.971956+00:00",
-  "upstream_total": 202,
-  "hkmo_raw": 119,
-  "hkmo_dedup": 90,
-  "ok": 33,
-  "final_channels": 22,
-  "final_entries": 28,
+  "generated_at": "2026-12-27T18:42:02.319308+00:00",
+  "upstream_total": 31,
+  "hkmo_raw": 23,
+  "hkmo_dedup": 23,
+  "ok": 2,
+  "final_channels": 19,
+  "final_entries": 22,
   "channels": [
     {
       "name": "HOY TV",
@@ -53,16 +53,6 @@
       ]
     },
     {
-      "name": "RTHK TV 31",
-      "sources": [
-        {
-          "url": "https://rthktv31-live.akamaized.net/hls/live/2036818/RTHKTV31/master.m3u8",
-          "src": "iptv-org-hk",
-          "check": "ok 1920x1080"
-        }
-      ]
-    },
-    {
       "name": "TVB Plus",
       "sources": [
         {
@@ -89,36 +79,6 @@
           "url": "https://tv.jpower.cc.cd/cdn6.cc.cd/163189/tvbxh",
           "src": "verified",
           "check": "ok verified"
-        }
-      ]
-    },
-    {
-      "name": "VIUTV",
-      "sources": [
-        {
-          "url": "http://r.jdshipin.com/vSJvl",
-          "src": "anoko1122",
-          "check": "ok 1920x1080"
-        },
-        {
-          "url": "http://r.jdshipin.com/TcKr2",
-          "src": "anoko1122",
-          "check": "ok 1920x1080"
-        }
-      ]
-    },
-    {
-      "name": "VIUTV1",
-      "sources": [
-        {
-          "url": "http://r.jdshipin.com/vSJvl",
-          "src": "anoko1122",
-          "check": "ok 1920x1080"
-        },
-        {
-          "url": "http://r.jdshipin.com/TcKr2",
-          "src": "anoko1122",
-          "check": "ok 1920x1080"
         }
       ]
     },
@@ -182,11 +142,6 @@
       "sources": [
         {
           "url": "https://cdn5.163189.xyz/live/rthk31/stream.m3u8",
-          "src": "verified",
-          "check": "ok verified"
-        },
-        {
-          "url": "https://rthktv31-live.akamaized.net/hls/live/2036818/RTHKTV31/master.m3u8",
           "src": "verified",
           "check": "ok verified"
         }
@@ -260,228 +215,6 @@
   ],
   "dropped": [
     {
-      "name": "港台電視32",
-      "url": "https://rthktv32-live.akamaized.net/hls/live/2036819/RTHKTV32/master.m3u8",
-      "src": "sammy0101",
-      "reason": "err:HTTPError:HTTP Error 403: Forbidden"
-    },
-    {
-      "name": "翡翠台",
-      "url": "http://r.jdshipin.com/GeWKr",
-      "src": "sammy0101",
-      "reason": "no-res-info"
-    },
-    {
-      "name": "翡翠台",
-      "url": "http://php.jdshipin.com:8880/TVOD/iptv.php?id=fct",
-      "src": "sammy0101",
-      "reason": "no-res-info"
-    },
-    {
-      "name": "無綫新聞台",
-      "url": "http://r.jdshipin.com/CkuBd",
-      "src": "sammy0101",
-      "reason": "no-res-info"
-    },
-    {
-      "name": "無綫新聞台",
-      "url": "https://rainews1-live.akamaized.net/hls/live/598326/rainews1/rainews1/playlist.m3u8",
-      "src": "sammy0101",
-      "reason": "err:HTTPError:HTTP Error 403: Forbidden"
-    },
-    {
-      "name": "HOY TV",
-      "url": "http://r.jdshipin.com/sFw4S",
-      "src": "sammy0101",
-      "reason": "no-res-info"
-    },
-    {
-      "name": "HOY TV",
-      "url": "http://php.jdshipin.com/TVOD/iptv.php?id=hoytv",
-      "src": "sammy0101",
-      "reason": "no-res-info"
-    },
-    {
-      "name": "HOY 資訊台",
-      "url": "http://cdn.163189.xyz/live/hoy/stream.m3u8",
-      "src": "sammy0101",
-      "reason": "not-m3u8"
-    },
-    {
-      "name": "港台電視31",
-      "url": "http://php.jdshipin.com:8880/TVOD/iptv.php?id=rthk31",
-      "src": "sammy0101",
-      "reason": "no-res-info"
-    },
-    {
-      "name": "港台電視32",
-      "url": "http://php.jdshipin.com:8880/TVOD/iptv.php?id=rthk32",
-      "src": "sammy0101",
-      "reason": "no-res-info"
-    },
-    {
-      "name": "港台電視32",
-      "url": "http://rthktv32-live.akamaized.net/hls/live/2036819/RTHKTV32/master.m3u8",
-      "src": "sammy0101",
-      "reason": "err:HTTPError:HTTP Error 403: Forbidden"
-    },
-    {
-      "name": "港台電視32",
-      "url": "http://45.192.97.170:8880/play/1203.m3u8",
-      "src": "sammy0101",
-      "reason": "no-res-info"
-    },
-    {
-      "name": "Now新聞台",
-      "url": "http://psyl11.dyndns.tv:35451/live/axdynowtream/fSlawNmh15/23.ts",
-      "src": "sammy0101",
-      "reason": "not-m3u8"
-    },
-    {
-      "name": "Now新聞台",
-      "url": "http://cdn.163189.xyz/163189/now",
-      "src": "sammy0101",
-      "reason": "not-m3u8"
-    },
-    {
-      "name": "凤凰香港",
-      "url": "http://r.jdshipin.com/yDoTN",
-      "src": "anoko1122",
-      "reason": "no-res-info"
-    },
-    {
-      "name": "凤凰香港",
-      "url": "http://r.jdshipin.com/NfC0f",
-      "src": "anoko1122",
-      "reason": "no-res-info"
-    },
-    {
-      "name": "凤凰香港台",
-      "url": "http://r.jdshipin.com/yDoTN",
-      "src": "anoko1122",
-      "reason": "no-res-info"
-    },
-    {
-      "name": "凤凰香港台",
-      "url": "http://r.jdshipin.com/NfC0f",
-      "src": "anoko1122",
-      "reason": "no-res-info"
-    },
-    {
-      "name": "TVB無綫新聞台",
-      "url": "http://r.jdshipin.com/CkuBd",
-      "src": "anoko1122",
-      "reason": "no-res-info"
-    },
-    {
-      "name": "TVB無綫新聞台",
-      "url": "http://php.jdshipin.com:8880/smt.php?id=inews_twn",
-      "src": "anoko1122",
-      "reason": "err:TimeoutError:The read operation timed out"
-    },
-    {
-      "name": "TVB无线星河",
-      "url": "http://php.jdshipin.com:8880/smt.php?id=Xinhe",
-      "src": "anoko1122",
-      "reason": "err:TimeoutError:The read operation timed out"
-    },
-    {
-      "name": "翡翠台",
-      "url": "http://r.jdshipin.com/qClQf",
-      "src": "anoko1122",
-      "reason": "no-res-info"
-    },
-    {
-      "name": "华丽翡翠台",
-      "url": "http://r.jdshipin.com/thuYX",
-      "src": "anoko1122",
-      "reason": "no-res-info"
-    },
-    {
-      "name": "千禧经典",
-      "url": "http://php.jdshipin.com:8880/smt.php?id=Tvbclassic",
-      "src": "anoko1122",
-      "reason": "err:TimeoutError:The read operation timed out"
-    },
-    {
-      "name": "無綫新聞台",
-      "url": "http://php.jdshipin.com:8880/smt.php?id=inews_twn",
-      "src": "anoko1122",
-      "reason": "err:TimeoutError:The read operation timed out"
-    },
-    {
-      "name": "千禧经典台",
-      "url": "http://php.jdshipin.com:8880/smt.php?id=Tvbclassic",
-      "src": "anoko1122",
-      "reason": "err:TimeoutError:The read operation timed out"
-    },
-    {
-      "name": "TVB生活台",
-      "url": "http://php.jdshipin.com/TVOD/iptv.php?id=tvbsh",
-      "src": "anoko1122",
-      "reason": "err:URLError:<urlopen error [Errno -2] Name or service not known>"
-    },
-    {
-      "name": "TVB娱乐新闻台",
-      "url": "http://php.jdshipin.com/TVOD/iptv.php?id=tvbylxw",
-      "src": "anoko1122",
-      "reason": "no-res-info"
-    },
-    {
-      "name": "TVB星河",
-      "url": "http://r.jdshipin.com/sXuuD",
-      "src": "anoko1122",
-      "reason": "err:HTTPError:HTTP Error 404: Not Found"
-    },
-    {
-      "name": "澳视澳门",
-      "url": "http://r.jdshipin.com/n2YZI",
-      "src": "anoko1122",
-      "reason": "no-res-info"
-    },
-    {
-      "name": "澳视澳门",
-      "url": "http://php.jdshipin.com:8880/TVOD/iptv.php?id=asam",
-      "src": "anoko1122",
-      "reason": "no-res-info"
-    },
-    {
-      "name": "澳视卫星",
-      "url": "http://r.jdshipin.com/QFhCq",
-      "src": "anoko1122",
-      "reason": "no-res-info"
-    },
-    {
-      "name": "澳视卫星",
-      "url": "http://php.jdshipin.com:8880/TVOD/iptv.php?id=as",
-      "src": "anoko1122",
-      "reason": "no-res-info"
-    },
-    {
-      "name": "香港卫视",
-      "url": "https://hkstv.tv/api/m3u8-proxy?url=http%3A%2F%2Fwebcast.hkstv.tv%2Flivestream%2Fmutfysrq%2Fplaylist.m3u8",
-      "src": "anoko1122",
-      "reason": "err:HTTPError:HTTP Error 403: Forbidden"
-    },
-    {
-      "name": "龙华电影",
-      "url": "https://cdn8.163189.xyz/live/lhdy/stream.m3u8",
-      "src": "anoko1122",
-      "reason": "err:HTTPError:HTTP Error 429: Too Many Requests"
-    },
-    {
-      "name": "龙华经典",
-      "url": "https://cdn8.163189.xyz/live/lhjd/stream.m3u8",
-      "src": "anoko1122",
-      "reason": "not-m3u8"
-    },
-    {
-      "name": "龙华卡通",
-      "url": "https://cdn8.163189.xyz/live/lhkt/stream.m3u8",
-      "src": "anoko1122",
-      "reason": "not-m3u8"
-    },
-    {
       "name": "Asian Drama",
       "url": "http://103.172.187.30:12000/stream/mytv/null-11/master.m3u8",
       "src": "iptv-org-hk",
@@ -538,6 +271,12 @@
     {
       "name": "HOY TV",
       "url": "https://hoytv-live-stream.hoy.tv/ch77/index.m3u8",
+      "src": "iptv-org-hk",
+      "reason": "err:HTTPError:HTTP Error 403: Forbidden"
+    },
+    {
+      "name": "RTHK TV 31",
+      "url": "https://rthktv31-live.akamaized.net/hls/live/2036818/RTHKTV31/master.m3u8",
       "src": "iptv-org-hk",
       "reason": "err:HTTPError:HTTP Error 403: Forbidden"
     },
