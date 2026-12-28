@@ -15,6 +15,14 @@ https://cdn3.indevs.in/stream/tvb/tvbp/
 https://tv.jpower.cc.cd/cdn6.cc.cd/163189/yzwx
 #EXTINF:-1 group-title="香港",TVB星河
 https://tv.jpower.cc.cd/cdn6.cc.cd/163189/tvbxh
+#EXTINF:-1 tvg-id="ViuTV" tvg-name="VIUTV" tvg-logo="https://www.xn--rgv465a.top/tvlogo/VIUTV.png" group-title="香港",VIUTV
+http://r.jdshipin.com/vSJvl
+#EXTINF:-1 tvg-id="ViuTV" tvg-name="VIUTV" tvg-logo="https://www.xn--rgv465a.top/tvlogo/VIUTV.png" group-title="香港",VIUTV
+http://r.jdshipin.com/TcKr2
+#EXTINF:-1 tvg-id="ViuTV" tvg-name="VIUTV1" tvg-logo="https://www.xn--rgv465a.top/tvlogo/VIUTV1.png" group-title="香港",VIUTV1
+http://r.jdshipin.com/vSJvl
+#EXTINF:-1 tvg-id="ViuTV" tvg-name="VIUTV1" tvg-logo="https://www.xn--rgv465a.top/tvlogo/VIUTV1.png" group-title="香港",VIUTV1
+http://r.jdshipin.com/TcKr2
 #EXTINF:-1 group-title="香港",ViuTV
 https://tv.jpower.cc.cd/cdn.qd.je/163189/viu
 #EXTINF:-1 group-title="澳门",凤凰卫视中文台
