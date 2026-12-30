@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-12-30T08:57:29.495477+00:00",
-  "upstream_total": 202,
+  "generated_at": "2026-12-30T20:31:53.024413+00:00",
+  "upstream_total": 203,
   "hkmo_raw": 119,
   "hkmo_dedup": 90,
   "ok": 31,
@@ -464,7 +464,7 @@
       "name": "龙华经典",
       "url": "https://cdn8.163189.xyz/live/lhjd/stream.m3u8",
       "src": "anoko1122",
-      "reason": "not-m3u8"
+      "reason": "err:HTTPError:HTTP Error 429: Too Many Requests"
     },
     {
       "name": "龙华卡通",
