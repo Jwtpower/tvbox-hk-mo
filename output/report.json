@@ -1,32 +1,17 @@
 {
-  "generated_at": "2026-12-31T08:55:37.230830+00:00",
-  "upstream_total": 203,
-  "hkmo_raw": 119,
-  "hkmo_dedup": 90,
-  "ok": 31,
-  "final_channels": 21,
-  "final_entries": 26,
+  "generated_at": "2026-12-31T20:46:53.599912+00:00",
+  "upstream_total": 201,
+  "hkmo_raw": 117,
+  "hkmo_dedup": 88,
+  "ok": 29,
+  "final_channels": 20,
+  "final_entries": 24,
   "channels": [
     {
       "name": "HOY TV",
       "sources": [
         {
-          "url": "https://cdn5.163189.xyz/live/hoy/stream.m3u8",
-          "src": "verified",
-          "check": "ok verified"
-        },
-        {
           "url": "https://liveopen.siliconweb.com/openTvLive/liveopen/playlist.m3u8",
-          "src": "verified",
-          "check": "ok verified"
-        }
-      ]
-    },
-    {
-      "name": "HOY资讯台",
-      "sources": [
-        {
-          "url": "https://cdn5.163189.xyz/live/hoy78/stream.m3u8",
           "src": "verified",
           "check": "ok verified"
         }
@@ -63,10 +48,30 @@
       ]
     },
     {
+      "name": "TVB1",
+      "sources": [
+        {
+          "url": "https://cc.123.rr.kg/163189/tvb1",
+          "src": "verified",
+          "check": "ok verified"
+        }
+      ]
+    },
+    {
       "name": "TVB亚洲武侠",
       "sources": [
         {
           "url": "https://tv.jpower.cc.cd/cdn6.cc.cd/163189/yzwx",
+          "src": "verified",
+          "check": "ok verified"
+        }
+      ]
+    },
+    {
+      "name": "TVB娱乐新闻台",
+      "sources": [
+        {
+          "url": "https://cc.123.rr.kg/163189/ylxw",
           "src": "verified",
           "check": "ok verified"
         }
@@ -162,26 +167,6 @@
         },
         {
           "url": "http://61.10.2.141/live_freedirect/freehd209_h.live/playlist.m3u8",
-          "src": "verified",
-          "check": "ok verified"
-        }
-      ]
-    },
-    {
-      "name": "港台電視31",
-      "sources": [
-        {
-          "url": "https://cdn5.163189.xyz/live/rthk31/stream.m3u8",
-          "src": "verified",
-          "check": "ok verified"
-        }
-      ]
-    },
-    {
-      "name": "港台電視32",
-      "sources": [
-        {
-          "url": "https://cdn5.163189.xyz/live/rthk32/stream.m3u8",
           "src": "verified",
           "check": "ok verified"
         }
