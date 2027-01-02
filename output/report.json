@@ -1,11 +1,11 @@
 {
-  "generated_at": "2027-01-02T08:46:01.879332+00:00",
+  "generated_at": "2027-01-02T19:16:16.733947+00:00",
   "upstream_total": 201,
   "hkmo_raw": 117,
   "hkmo_dedup": 88,
-  "ok": 28,
-  "final_channels": 20,
-  "final_entries": 24,
+  "ok": 12,
+  "final_channels": 14,
+  "final_entries": 16,
   "channels": [
     {
       "name": "HOY TV",
@@ -21,19 +21,9 @@
       "name": "Lotus TV",
       "sources": [
         {
-          "url": "https://tv.jpower.cc.cd/cdn.qd.je/163189/amlh",
-          "src": "verified",
-          "check": "ok verified"
-        }
-      ]
-    },
-    {
-      "name": "NOW新闻台",
-      "sources": [
-        {
-          "url": "https://tv.jpower.cc.cd/cdn.qd.je/163189/now",
-          "src": "verified",
-          "check": "ok verified"
+          "url": "https://cdn4.skygo.mn/live/disk1/Lotus/HLSv3-FTA/Lotus.m3u8",
+          "src": "iptv-org-mo",
+          "check": "ok 1280x720"
         }
       ]
     },
@@ -88,46 +78,6 @@
       ]
     },
     {
-      "name": "VIUTV",
-      "sources": [
-        {
-          "url": "http://r.jdshipin.com/vSJvl",
-          "src": "anoko1122",
-          "check": "ok 1920x1080"
-        },
-        {
-          "url": "http://r.jdshipin.com/TcKr2",
-          "src": "anoko1122",
-          "check": "ok 1920x1080"
-        }
-      ]
-    },
-    {
-      "name": "VIUTV1",
-      "sources": [
-        {
-          "url": "http://r.jdshipin.com/vSJvl",
-          "src": "anoko1122",
-          "check": "ok 1920x1080"
-        },
-        {
-          "url": "http://r.jdshipin.com/TcKr2",
-          "src": "anoko1122",
-          "check": "ok 1920x1080"
-        }
-      ]
-    },
-    {
-      "name": "ViuTV",
-      "sources": [
-        {
-          "url": "https://tv.jpower.cc.cd/cdn.qd.je/163189/viu",
-          "src": "verified",
-          "check": "ok verified"
-        }
-      ]
-    },
-    {
       "name": "凤凰卫视中文台",
       "sources": [
         {
@@ -167,26 +117,6 @@
         },
         {
           "url": "http://61.10.2.141/live_freedirect/freehd209_h.live/playlist.m3u8",
-          "src": "verified",
-          "check": "ok verified"
-        }
-      ]
-    },
-    {
-      "name": "澳視澳門",
-      "sources": [
-        {
-          "url": "https://tv.jpower.cc.cd/cdn.qd.je/163189/asam",
-          "src": "verified",
-          "check": "ok verified"
-        }
-      ]
-    },
-    {
-      "name": "澳視衛星",
-      "sources": [
-        {
-          "url": "https://tv.jpower.cc.cd/cdn.qd.je/163189/as",
           "src": "verified",
           "check": "ok verified"
         }
@@ -243,27 +173,33 @@
     },
     {
       "name": "翡翠台",
+      "url": "http://r.jdshipin.com/qrfbg",
+      "src": "sammy0101",
+      "reason": "err:TimeoutError:timed out"
+    },
+    {
+      "name": "翡翠台",
       "url": "http://r.jdshipin.com/GeWKr",
       "src": "sammy0101",
-      "reason": "no-res-info"
+      "reason": "err:TimeoutError:timed out"
     },
     {
       "name": "翡翠台",
       "url": "http://php.jdshipin.com:8880/TVOD/iptv.php?id=fct4",
       "src": "sammy0101",
-      "reason": "err:HTTPError:HTTP Error 404: Not Found"
+      "reason": "err:TimeoutError:timed out"
     },
     {
       "name": "翡翠台",
       "url": "http://php.jdshipin.com:8880/TVOD/iptv.php?id=fct",
       "src": "sammy0101",
-      "reason": "no-res-info"
+      "reason": "err:TimeoutError:timed out"
     },
     {
       "name": "無綫新聞台",
       "url": "http://r.jdshipin.com/CkuBd",
       "src": "sammy0101",
-      "reason": "no-res-info"
+      "reason": "err:TimeoutError:timed out"
     },
     {
       "name": "無綫新聞台",
@@ -272,34 +208,82 @@
       "reason": "err:HTTPError:HTTP Error 403: Forbidden"
     },
     {
+      "name": "明珠台",
+      "url": "http://r.jdshipin.com/ZQ4kN",
+      "src": "sammy0101",
+      "reason": "err:TimeoutError:timed out"
+    },
+    {
+      "name": "明珠台",
+      "url": "http://php.jdshipin.com/TVOD/iptv.php?id=mzt",
+      "src": "sammy0101",
+      "reason": "err:TimeoutError:timed out"
+    },
+    {
+      "name": "明珠台",
+      "url": "http://php.jdshipin.com/TVOD/iptv.php?id=mzt2",
+      "src": "sammy0101",
+      "reason": "err:TimeoutError:timed out"
+    },
+    {
+      "name": "TVB Plus",
+      "url": "http://r.jdshipin.com/Nr5jq",
+      "src": "sammy0101",
+      "reason": "err:TimeoutError:timed out"
+    },
+    {
+      "name": "ViuTV",
+      "url": "http://r.jdshipin.com/TcKr2",
+      "src": "sammy0101",
+      "reason": "err:TimeoutError:timed out"
+    },
+    {
+      "name": "ViuTV",
+      "url": "http://r.jdshipin.com/vSJvl",
+      "src": "sammy0101",
+      "reason": "err:TimeoutError:timed out"
+    },
+    {
+      "name": "ViuTV",
+      "url": "http://php.jdshipin.com/TVOD/iptv.php?id=viutv2",
+      "src": "sammy0101",
+      "reason": "err:TimeoutError:timed out"
+    },
+    {
+      "name": "ViuTV",
+      "url": "http://php.jdshipin.com/TVOD/iptv.php?id=viutv",
+      "src": "sammy0101",
+      "reason": "err:TimeoutError:timed out"
+    },
+    {
       "name": "HOY TV",
       "url": "http://r.jdshipin.com/sFw4S",
       "src": "sammy0101",
-      "reason": "no-res-info"
+      "reason": "err:TimeoutError:timed out"
     },
     {
       "name": "HOY TV",
       "url": "http://php.jdshipin.com/TVOD/iptv.php?id=hoytv",
       "src": "sammy0101",
-      "reason": "no-res-info"
+      "reason": "err:TimeoutError:timed out"
     },
     {
       "name": "HOY 資訊台",
       "url": "http://cdn.163189.xyz/live/hoy/stream.m3u8",
       "src": "sammy0101",
-      "reason": "not-m3u8"
+      "reason": "err:TimeoutError:The read operation timed out"
     },
     {
       "name": "港台電視31",
       "url": "http://php.jdshipin.com:8880/TVOD/iptv.php?id=rthk31",
       "src": "sammy0101",
-      "reason": "no-res-info"
+      "reason": "err:TimeoutError:timed out"
     },
     {
       "name": "港台電視32",
       "url": "http://php.jdshipin.com:8880/TVOD/iptv.php?id=rthk32",
       "src": "sammy0101",
-      "reason": "no-res-info"
+      "reason": "err:TimeoutError:timed out"
     },
     {
       "name": "港台電視32",
@@ -323,37 +307,37 @@
       "name": "Now新聞台",
       "url": "http://cdn.163189.xyz/163189/now",
       "src": "sammy0101",
-      "reason": "not-m3u8"
+      "reason": "err:TimeoutError:The read operation timed out"
     },
     {
       "name": "凤凰香港",
       "url": "http://r.jdshipin.com/yDoTN",
       "src": "anoko1122",
-      "reason": "no-res-info"
+      "reason": "err:TimeoutError:timed out"
     },
     {
       "name": "凤凰香港",
       "url": "http://r.jdshipin.com/NfC0f",
       "src": "anoko1122",
-      "reason": "no-res-info"
+      "reason": "err:TimeoutError:timed out"
     },
     {
       "name": "凤凰香港台",
       "url": "http://r.jdshipin.com/yDoTN",
       "src": "anoko1122",
-      "reason": "no-res-info"
+      "reason": "err:TimeoutError:timed out"
     },
     {
       "name": "凤凰香港台",
       "url": "http://r.jdshipin.com/NfC0f",
       "src": "anoko1122",
-      "reason": "no-res-info"
+      "reason": "err:TimeoutError:timed out"
     },
     {
       "name": "TVB無綫新聞台",
       "url": "http://r.jdshipin.com/CkuBd",
       "src": "anoko1122",
-      "reason": "no-res-info"
+      "reason": "err:TimeoutError:timed out"
     },
     {
       "name": "TVB無綫新聞台",
@@ -371,13 +355,25 @@
       "name": "翡翠台",
       "url": "http://r.jdshipin.com/qClQf",
       "src": "anoko1122",
-      "reason": "no-res-info"
+      "reason": "err:TimeoutError:timed out"
+    },
+    {
+      "name": "翡翠台",
+      "url": "http://php.jdshipin.com:8880/TVOD/iptv.php?id=fct3",
+      "src": "anoko1122",
+      "reason": "err:TimeoutError:timed out"
     },
     {
       "name": "华丽翡翠台",
       "url": "http://r.jdshipin.com/thuYX",
       "src": "anoko1122",
-      "reason": "no-res-info"
+      "reason": "err:TimeoutError:timed out"
+    },
+    {
+      "name": "华丽翡翠台",
+      "url": "http://php.jdshipin.com/TVOD/iptv.php?id=huali2",
+      "src": "anoko1122",
+      "reason": "err:TimeoutError:timed out"
     },
     {
       "name": "千禧经典",
@@ -407,37 +403,43 @@
       "name": "TVB娱乐新闻台",
       "url": "http://php.jdshipin.com/TVOD/iptv.php?id=tvbylxw",
       "src": "anoko1122",
-      "reason": "no-res-info"
+      "reason": "err:TimeoutError:timed out"
     },
     {
       "name": "TVB星河",
       "url": "http://r.jdshipin.com/sXuuD",
       "src": "anoko1122",
-      "reason": "err:HTTPError:HTTP Error 404: Not Found"
+      "reason": "err:TimeoutError:timed out"
+    },
+    {
+      "name": "TVB星河",
+      "url": "http://r.jdshipin.com/Voac4",
+      "src": "anoko1122",
+      "reason": "err:TimeoutError:timed out"
     },
     {
       "name": "澳视澳门",
       "url": "http://r.jdshipin.com/n2YZI",
       "src": "anoko1122",
-      "reason": "no-res-info"
+      "reason": "err:TimeoutError:timed out"
     },
     {
       "name": "澳视澳门",
       "url": "http://php.jdshipin.com:8880/TVOD/iptv.php?id=asam",
       "src": "anoko1122",
-      "reason": "no-res-info"
+      "reason": "err:TimeoutError:timed out"
     },
     {
       "name": "澳视卫星",
       "url": "http://r.jdshipin.com/QFhCq",
       "src": "anoko1122",
-      "reason": "no-res-info"
+      "reason": "err:TimeoutError:timed out"
     },
     {
       "name": "澳视卫星",
       "url": "http://php.jdshipin.com:8880/TVOD/iptv.php?id=as",
       "src": "anoko1122",
-      "reason": "no-res-info"
+      "reason": "err:TimeoutError:timed out"
     },
     {
       "name": "香港卫视",
@@ -449,19 +451,43 @@
       "name": "龙华电影",
       "url": "https://cdn8.163189.xyz/live/lhdy/stream.m3u8",
       "src": "anoko1122",
-      "reason": "not-m3u8"
+      "reason": "err:TimeoutError:The read operation timed out"
     },
     {
       "name": "龙华经典",
       "url": "https://cdn8.163189.xyz/live/lhjd/stream.m3u8",
       "src": "anoko1122",
-      "reason": "not-m3u8"
+      "reason": "err:TimeoutError:The read operation timed out"
     },
     {
       "name": "龙华卡通",
       "url": "https://cdn8.163189.xyz/live/lhkt/stream.m3u8",
       "src": "anoko1122",
-      "reason": "not-m3u8"
+      "reason": "err:TimeoutError:The read operation timed out"
+    },
+    {
+      "name": "VIUTV",
+      "url": "http://r.jdshipin.com/vSJvl",
+      "src": "anoko1122",
+      "reason": "err:TimeoutError:timed out"
+    },
+    {
+      "name": "VIUTV",
+      "url": "http://r.jdshipin.com/TcKr2",
+      "src": "anoko1122",
+      "reason": "err:TimeoutError:timed out"
+    },
+    {
+      "name": "VIUTV1",
+      "url": "http://r.jdshipin.com/vSJvl",
+      "src": "anoko1122",
+      "reason": "err:TimeoutError:timed out"
+    },
+    {
+      "name": "VIUTV1",
+      "url": "http://r.jdshipin.com/TcKr2",
+      "src": "anoko1122",
+      "reason": "err:TimeoutError:timed out"
     },
     {
       "name": "Asian Drama",
