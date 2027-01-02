@@ -1,9 +1,9 @@
 {
-  "generated_at": "2027-01-01T21:09:08.319882+00:00",
+  "generated_at": "2027-01-02T08:46:01.879332+00:00",
   "upstream_total": 201,
   "hkmo_raw": 117,
   "hkmo_dedup": 88,
-  "ok": 29,
+  "ok": 28,
   "final_channels": 20,
   "final_entries": 24,
   "channels": [
@@ -246,6 +246,12 @@
       "url": "http://r.jdshipin.com/GeWKr",
       "src": "sammy0101",
       "reason": "no-res-info"
+    },
+    {
+      "name": "翡翠台",
+      "url": "http://php.jdshipin.com:8880/TVOD/iptv.php?id=fct4",
+      "src": "sammy0101",
+      "reason": "err:HTTPError:HTTP Error 404: Not Found"
     },
     {
       "name": "翡翠台",
